@@ -20,7 +20,7 @@ def pick(rows, words):
         for r in rows:
             if r["fs_div"] == fs and r["sj_div"] in ("IS", "CIS") and any(r["account_nm"].replace(" ", "").startswith(w) for w in words): return r
 def quarters(corp, today):
-    """분기별 금액. 누적 금액의 차이로 구하고, 누적이 없으면 보고서의 3개월 금액을 쓴다. 4분기는 연간에서 3분기 누적을 뺀 값"""
+    """분기별 금액. 보고서에 적힌 3개월 금액을 쓰고, 없으면 누적 금액의 차이로 구한다. 4분기는 연간에서 3분기 누적을 뺀 값"""
     out = []
     for y in (today.year - 2, today.year - 1, today.year):
         cum = {k: {0: 0} for k in ("rev", "op", "net")}
@@ -33,8 +33,9 @@ def quarters(corp, today):
                 r = pick(rows, w); a = amount(r["thstrm_amount"]) if r else None; add = amount(r.get("thstrm_add_amount")) if r else None
                 total = a if q in (1, 4) else add
                 if total is not None: cum[k][q] = total
-                v = cum[k][q] - cum[k][q - 1] if q in cum[k] and q - 1 in cum[k] else (a if q < 4 else None)
-                if q in (2, 3) and a is not None and v is not None and abs(v - a) > max(abs(a) * .01, 1e8): print("3개월 금액과 누적 차이 불일치", corp, rec["q"], k, a, v)
+                d = cum[k][q] - cum[k][q - 1] if q in cum[k] and q - 1 in cum[k] else None
+                v = a if q < 4 and a is not None else d
+                if q in (2, 3) and a is not None and d is not None and abs(d - a) > max(abs(a) * .01, 1e8): print("참고: 누적 차이와 다름(과거 분기 재작성 가능)", corp, rec["q"], k, a, d)
                 rec[k] = v
             if any(rec[k] is not None for k in ("rev", "op", "net")): out.append(rec)
     return out[-9:]
@@ -43,7 +44,7 @@ def main():
         OUT.write_text(json.dumps(dict(on=False, corps={}))); print("DART 키 없음"); return
     try: old = json.loads(U.urlopen(LIVE, timeout=30).read())
     except Exception: old = json.loads(OUT.read_text()) if OUT.exists() else {}
-    if old.get("ver") != 2: old = {}
+    if old.get("ver") != 3: old = {}
     prev, code = old.get("corps", {}), old.get("code", {})
     want = {l[0].split(".")[0]: l[0] for l in YAHOO if l[2] == "stock" and l[3] == "KR"}
     if set(want.values()) - set(code):
@@ -61,5 +62,5 @@ def main():
         except Exception as e:
             print("실패", t, type(e).__name__); return t, p or dict(filings=[], insider=0, fin=[], fin_at=0)
     with ThreadPoolExecutor(6) as ex: res = dict(ex.map(one, [t for t in want.values() if t in code]))
-    OUT.write_text(json.dumps(dict(on=True, ver=2, at=now, code=code, corps=res), ensure_ascii=False, separators=(",", ":"))); print({k: (len(v["filings"]), v.get("insider"), len(v["fin"])) for k, v in res.items()})
+    OUT.write_text(json.dumps(dict(on=True, ver=3, at=now, code=code, corps=res), ensure_ascii=False, separators=(",", ":"))); print({k: (len(v["filings"]), v.get("insider"), len(v["fin"])) for k, v in res.items()})
 if __name__ == "__main__": main()
