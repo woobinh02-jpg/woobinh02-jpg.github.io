@@ -3,6 +3,7 @@ YAHOO = [l.split("|") for l in """^KS11|코스피|index|KR|pt
 ^KQ11|코스닥|index|KR|pt
 ^GSPC|S&P 500|index|US|pt
 ^IXIC|나스닥|index|US|pt
+^NDX|나스닥 100|index|US|pt
 ^DJI|다우존스|index|US|pt
 ^SOX|필라델피아 반도체|index|US|pt
 ^RUT|러셀 2000|index|US|pt
@@ -25,6 +26,8 @@ YAHOO = [l.split("|") for l in """^KS11|코스피|index|KR|pt
 487240.KS|AI 전력설비|sector|KR|원
 228790.KS|화장품|sector|KR|원
 434730.KS|원자력|sector|KR|원
+069500.KS|KODEX 200 (코스피200 ETF)|bench|KR|원
+229200.KS|KODEX 코스닥150 (ETF)|bench|KR|원
 SPY|S&P 500 ETF|bench|US|$
 XLK|정보기술|sector|US|$
 XLC|커뮤니케이션|sector|US|$
@@ -47,6 +50,7 @@ BZ=F|브렌트유|commodity|FX|$
 NG=F|천연가스|commodity|FX|$
 HG=F|구리|commodity|FX|$
 GC=F|금|commodity|FX|$
+BTC-USD|비트코인|commodity|FX|$
 SI=F|은|commodity|FX|$
 ^VIX|VIX 변동성|risk|US|pt
 005930.KS|삼성전자|stock|KR|원

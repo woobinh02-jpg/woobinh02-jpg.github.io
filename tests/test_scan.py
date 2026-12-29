@@ -1,0 +1,72 @@
+"""python -m unittest discover -s tests   (여기 쓰는 가격은 모두 시험용 가상 값이며 화면에 나가지 않는다)"""
+import pathlib, sys, unittest, math, json, warnings
+import numpy as np
+warnings.filterwarnings("ignore"); sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "pipeline"))
+from scan import calc, stage, score, build
+NAN = float("nan"); P = stage.PARAM["KR"]
+class Calc(unittest.TestCase):
+    def test_formula(s):
+        a, b = calc.ret(110, 100), calc.ret(105, 100)
+        s.assertAlmostEqual(a, 10); s.assertAlmostEqual(calc.excess(a, b), 5); s.assertAlmostEqual(calc.rs_index(110, 105, 100, 100), 104.7619, 3)
+    def test_pct_tie_missing(s):
+        p = calc.pct(np.array([1, 2, 2, 3, NAN]), 2); s.assertEqual(p[1], p[2]); s.assertEqual(p[0], 0); s.assertEqual(p[3], 100); s.assertTrue(math.isnan(p[4]))
+        s.assertTrue(np.isnan(calc.pct(np.array([1., 2.]), 20)).all())
+    def test_rank_tie(s): s.assertEqual(calc.rank_desc(np.array([5, 9, 9, 1.])).tolist(), [3, 1, 1, 4])
+class Grade(unittest.TestCase):
+    def test_s_needs_both(s):
+        s.assertEqual(score.grade(92, 95, 95)[0], "S"); g, why = score.grade(92, 95, 80); s.assertEqual(g, "A"); s.assertIn("거래대금", why); s.assertEqual(score.grade(92, NAN, 95)[0], "A")
+    def test_edges(s): s.assertEqual([score.grade(x, 99, 99)[0] for x in (90, 89.99, 80, 70, 60, 59.9)], ["S", "A", "A", "B", "C", "D"])
+    def test_weights(s):
+        s.assertEqual(sum(m[2] for m in score.MODEL), 100); [s.assertEqual(sum(v[1] for v in m[3]), 100, m[0]) for m in score.MODEL]
+def path(moves, vols, base=100., n0=70):
+    """평평한 70일 뒤 moves(종가 변화율 %) 를 잇는다. 고가 부근 마감"""
+    c = [base * (1 + .002 * (i % 2)) for i in range(n0)]; v = [1000.] * n0
+    for m, q in zip(moves, vols): c.append(c[-1] * (1 + m / 100)); v.append(1000. * q)
+    o = [c[0]] + c[:-1]; h = [max(a, b) * 1.001 for a, b in zip(o, c)]; l = [min(a, b) * .999 for a, b in zip(o, c)]
+    return o, h, l, c, v, [100.] * len(c)
+def go(m, q): return stage.run(*path(m, q), P)[70:]
+class Stage(unittest.TestCase):
+    def test_first_burst_once(s):
+        r = go([10, 5, 6, 7, 5], [5, 4, 4, 4, 4]); s.assertEqual(r[0]["stage"], 1); s.assertEqual(sum(x["new"] for x in r), 1); s.assertEqual(r[1]["stage"], 2); s.assertIn("통과", r[1]["note"])
+    def test_needs_value(s): s.assertNotEqual(go([10], [1.2])[0]["stage"], 1)
+    def test_fail_and_first_day_kept(s):
+        r = go([10, -12], [5, 3]); s.assertEqual(r[0]["stage"], 1); s.assertIn("실패", r[1]["note"]); s.assertEqual(go([10], [5])[0], r[0])
+    def test_wait_then_pass(s):
+        r = go([10, -7, 8], [5, 1, 2]); s.assertIn("대기", r[1]["note"]); s.assertIn("통과", r[2]["note"])
+    def test_correction_and_again(s):
+        r = go([10, 5, 5, -9, -1, 6, 8], [5, 4, 3, 1, 1, 2, 6]); st = [x["stage"] for x in r]; s.assertEqual(st[3], 4); s.assertIn("첫 조정", r[3]["note"]); s.assertIn(5, st[5:])
+    def test_hot(s): s.assertIn(6, [x["stage"] for x in go([20, 12, 12, 10, 8], [5, 5, 5, 5, 5])])
+    def test_weak(s): s.assertIn(7, [x["stage"] for x in go([10, 5, -8, -9], [5, 4, 1, 1])])
+    def test_restart_after_fail(s):
+        r = go([10, -12, 0, 0, 0, 18], [5, 3, 1, 1, 1, 9]); s.assertEqual(sum(x["new"] for x in r), 2)
+    def test_split_not_burst(s):
+        r = go([400], [9])[0]; s.assertEqual(r["stage"], -1); s.assertIn("기업행동", r["note"])
+    def test_halt(s):
+        o, h, l, c, v, b = path([10, 0, 5], [5, 0, 3]); o[71] = h[71] = l[71] = c[71] = NAN; v[71] = 0; r = stage.run(o, h, l, c, v, b, P)[70:]
+        s.assertEqual(r[1]["stage"], 1); s.assertTrue(r[1]["halt"]); s.assertIn("통과", r[2]["note"])
+    def test_short(s): s.assertEqual({x["stage"] for x in stage.run(*path([], [], n0=40), P)}, {-2})
+    def test_no_lookahead(s):
+        rng = np.random.default_rng(3); m = (rng.normal(.2, 3, 200)).tolist(); q = np.exp(rng.normal(0, .7, 200)).tolist(); full = stage.run(*path(m, q), P)
+        for k in (20, 77, 150): s.assertEqual(stage.run(*path(m[:k], q[:k]), P), full[:70 + k])
+def market(T=300, N=40, seed=1, cut=None):
+    g = np.random.default_rng(seed); r = g.normal(.05, 2, (T, N)); C = 100 * np.cumprod(1 + r / 100, 0); O = np.vstack([C[:1], C[:-1]]); H = np.maximum(O, C) * 1.004; L = np.minimum(O, C) * .996; V = np.exp(g.normal(10, .5, (T, N))); B = 1000 * np.cumprod(1 + g.normal(.03, 1, T) / 100)
+    A = np.array([O, H, L, C, V]); rows = [dict(id=f"T{j}", name=f"시험{j}", sector="ABCD"[j % 4], exch="X") for j in range(N)]; days = [str(np.datetime64("2025-01-01") + i) for i in range(T)]; k = cut or T
+    return rows, days[:k], A[:, :k].copy(), B[:k], g.uniform(1e6, 1e9, N)
+class Whole(unittest.TestCase):
+    @classmethod
+    def setUpClass(c): c.M = build.Market("KR", *market())
+    def test_rank_order(s):
+        T = 299; j = np.argsort(s.M.rank[T]); x = s.M.total[T][j][:int(s.M.ok[T].sum())]; s.assertTrue((np.diff(x) <= 1e-9).all()); s.assertEqual(int(np.nanmin(s.M.rank[T])), 1)
+    def test_past_unchanged(s):
+        """뒤에 날이 더 붙어도 과거의 점수·순위·단계가 바뀌지 않는다"""
+        m = build.Market("KR", *market(cut=280)); np.testing.assert_allclose(m.total[200:], s.M.total[200:280], rtol=1e-9); np.testing.assert_array_equal(m.rank[200:], s.M.rank[200:280]); np.testing.assert_array_equal(m.stage, s.M.stage[:280]); np.testing.assert_array_equal(m.lead[200:], s.M.lead[200:280])
+    def test_missing_not_zero(s):
+        r, d, A, B, sh = market(); sh = sh.copy(); sh[5] = NAN; A[:, :260, 7] = NAN; m = build.Market("KR", r, d, A, B, sh); x = m.row(299, 5); s.assertLess(x["cv"], 100); s.assertTrue(x["ok"]); s.assertIsNone(x["mc"]); y = m.row(299, 7); s.assertFalse(y["ok"]); s.assertIsNone(y["rk"]); s.assertIn("이력 부족", y["miss"])
+    def test_no_down_day(s):
+        r, d, A, B, sh = market(); B = np.linspace(1000, 2000, 300); m = build.Market("KR", r, d, A, B, sh); s.assertTrue(np.isnan(m.f["down"][299]).all()); s.assertTrue(np.isfinite(m.comp["defense"][299]).all())
+    def test_after_pending(s):
+        a = s.M.after(295, 0); s.assertIsNotNone(a["h"][1]); s.assertIsNone(a["h"][5])
+    def test_fresh_unknown_when_short(s): s.assertIsNone(s.M.row(s.M.t0 + 3, 0)["fresh"])
+    def test_recount(s):
+        b = s.M.breadth(299); r = s.M.f["r1"][299]; s.assertEqual((b["up"], b["dn"], b["n"]), (int((r > 0).sum()), int((r < 0).sum()), 40))
+if __name__ == "__main__": unittest.main()

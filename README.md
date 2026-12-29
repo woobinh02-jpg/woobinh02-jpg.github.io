@@ -2,7 +2,7 @@
 
 사이트: https://woobinh02-jpg.github.io
 
-한국·미국 시장 데이터를 모으고, 가설을 세워 자동으로 검증하는 개인 웹사이트입니다. 외부 패키지가 필요 없고, API 키는 선택입니다.
+한국·미국 시장 데이터를 모으고, 가설을 세워 자동으로 검증하는 개인 웹사이트입니다. API 키는 선택입니다.
 
 ## 인터넷에 올리기 (GitHub Pages, 무료)
 
@@ -45,7 +45,7 @@ python -m http.server 8000 -d web
 | 규칙 기반 가설 | `pipeline/engine.py`의 `templates()` |
 | 뉴스로 세운 가설 | `pipeline/analyst.json` |
 | 섹터 대표 종목, 종목별 설명과 신호 | `web/data/config.json` |
-| 화면 | `web/app.js`, `web/style.css` |
+| 화면 | `web/js/`, `web/style.css` |
 
 ## 가설 판정 규칙
 
@@ -62,3 +62,27 @@ python -m http.server 8000 -d web
 - 시세는 Yahoo Finance의 비공식 경로를 쓰므로 지연되거나 막힐 수 있습니다. 실패한 지표는 이전 값을 유지합니다.
 - 외국인 수급은 한국은행 ECOS의 시장 전체 합계입니다. 증권사 API의 종목별 수급은 재배포가 제한되어 공개 사이트에 넣지 않습니다.
 - 가설 여러 개를 같은 2년 자료로 시험하므로 우연히 통과하는 것이 섞일 수 있습니다.
+
+## 주도주 탐색기와 개인 기록
+- 화면: `web/index.html` + `web/js/`(`main` 주소·이벤트, `core` 공통 도우미와 기존 화면, `calc` 산식, `data` 자료, `store` 개인 기록, `chart` 차트, `home`·`scan`·`compare`·`watch`·`sector`·`stock`·`notes`·`settings` 화면)
+- 수집·계산: `pipeline/scan/`(`source` 종목군·시세, `score` 점수, `stage` 단계, `build` 섹터·성과, `run` 저장), `pipeline/dart_all.py` 국내 공시·실적
+- 종목 추가: `pipeline/scan/universe_kr.txt`의 섹터 줄에 `코드.KS 이름` 추가 후 커밋
+- 관심목록·가설·매매 기록은 브라우저에만 저장. 설정 화면에서 JSON으로 백업
+
+### 내 컴퓨터에서 실행
+```
+pip install "numpy>=2,<3"
+python pipeline/collect.py && python pipeline/news.py
+cd pipeline && python -m scan.run && cd ..
+python -m http.server 8123 -d web      # http://localhost:8123
+```
+### 시험
+```
+python -m unittest discover -s tests   # 수집·점수·단계
+node --test                            # 화면 계산·저장소
+python tests/ui.py                     # 브라우저 동작(playwright 필요, 위 서버를 켠 상태)
+```
+### 되돌리기
+문제가 생긴 커밋을 `git revert <커밋>`으로 되돌려 push하면 이전 화면이 다시 배포된다. `web/data/scan/hist/`는 그날의 기록이므로 지우지 않는다.
+
+문서: [진행 상황](docs/PROGRESS.md), [요구사항 체크리스트](docs/CHECKLIST.md), [산식](docs/METHOD.md), [데이터·API](docs/DATA_API.md)

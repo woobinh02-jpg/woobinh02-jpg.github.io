@@ -4,17 +4,21 @@ OUT = pathlib.Path(__file__).parent.parent / "web/data/econ.json"
 # 이름, 계산(yoy 전년비 %, mom 전월차, lvl 수준), 단위, 뜻
 US = {"CPIAUCSL": ("소비자물가", "yoy", "%", "연준 목표와 비교하는 대표 물가"), "CPILFESL": ("근원 소비자물가", "yoy", "%", "식품·에너지를 뺀 물가 추세"), "PCEPILFE": ("근원 PCE 물가", "yoy", "%", "연준이 가장 중시하는 물가"),
       "PAYEMS": ("비농업 고용 증가", "mom", "천 명", "한 달 동안 늘어난 일자리"), "UNRATE": ("실업률", "lvl", "%", "오르면 경기 둔화 신호"), "ICSA": ("신규 실업수당 청구", "lvl", "건", "가장 빠른 주간 고용 지표"),
-      "RSAFS": ("소매판매", "yoy", "%", "소비 경기"), "INDPRO": ("산업생산", "yoy", "%", "제조업 경기")}
-KR = {"901Y009/0": ("소비자물가", "yoy", "%", "한은 물가목표 2%와 비교"), "901Y010/QB": ("근원물가(농산물·석유류 제외)", "yoy", "%", "기조적인 물가 흐름"), "901Y118/T002": ("수출", "yoy", "%", "한국 기업 이익의 선행 지표"), "901Y027/I61BC/I28B": ("실업률", "lvl", "%", "계절조정 전 수치")}
+      "RSAFS": ("소매판매", "yoy", "%", "소비 경기"), "INDPRO": ("산업생산", "yoy", "%", "제조업 경기"),
+      "M2SL": ("M2 통화량", "yoy", "%", "시중에 풀린 돈의 증가 속도"), "WALCL": ("연준 총자산", "bn", "십억 달러", "줄면 양적 긴축, 늘면 유동성 공급"), "WTREGEN": ("재무부 일반계정(TGA)", "bn", "십억 달러", "늘면 시중 유동성을 흡수하고 줄면 공급"),
+      "RRPONTSYD": ("역레포 잔액", "lvl", "십억 달러", "단기자금시장에 남은 여유 자금"), "NFCI": ("금융여건지수(시카고 연은)", "lvl", "", "0보다 크면 평균보다 긴축적인 금융여건")}
+WEEKLY = {"ICSA", "WALCL", "WTREGEN", "RRPONTSYD", "NFCI"}
+KR = {"901Y009/0": ("소비자물가", "yoy", "%", "한은 물가목표 2%와 비교"), "901Y010/QB": ("근원물가(농산물·석유류 제외)", "yoy", "%", "기조적인 물가 흐름"), "901Y118/T002": ("수출", "yoy", "%", "한국 기업 이익의 선행 지표"), "403Y001/3091AA": ("반도체 수출금액지수", "yoy", "%", "메모리 가격과 물량이 함께 반영되는 지표"), "901Y118/T004": ("수입", "yoy", "%", "내수와 원자재 가격의 영향을 받음"), "901Y027/I61BC/I28B": ("실업률", "lvl", "%", "계절조정 전 수치")}
 COT = {"13874A": "S&P 500 선물", "209742": "나스닥 100 선물", "043602": "미국채 10년 선물", "098662": "달러인덱스", "099741": "유로", "097741": "엔화", "067651": "WTI 유가", "023651": "천연가스", "085692": "구리", "088691": "금", "084691": "은"}
 def calc(x, how):
     if how == "lvl": return x
+    if how == "bn": return [(d, round(v / 1000, 1)) for d, v in x]        # 백만 달러 → 십억 달러
     if how == "mom": return [(b[0], round(b[1] - a[1], 2)) for a, b in zip(x, x[1:])]
     m = dict(x); return [(d, round((v / m[p] - 1) * 100, 2)) for d, v in x if (p := f"{int(d[:4])-1}{d[4:]}") in m]
 def row(i, region, src, spec, x):
     n, how, u, why = spec; y = calc(x, how)
     if len(y) < 2: raise RuntimeError("자료 부족")
-    y = y[-36:] if i != "ICSA" else y[-104:]
+    y = y[-104:] if i in WEEKLY else y[-36:]
     return dict(id=i, region=region, name=n, unit=u, how=how, why=why, src=src, d=[a for a, _ in y], v=[b for _, b in y])
 def main():
     old = json.loads(OUT.read_text()) if OUT.exists() else {}; prev = {x["id"]: x for x in old.get("items", [])}; items, bad = [], []
@@ -28,7 +32,7 @@ def main():
         for i, spec in US.items():
             def f():
                 j = json.loads(U.urlopen("https://api.stlouisfed.org/fred/series/observations?" + P.urlencode(dict(series_id=i, api_key=k, file_type="json", observation_start=beg)), timeout=40).read())
-                x = [(o["date"] if i == "ICSA" else o["date"][:7], float(o["value"])) for o in j["observations"] if o["value"] != "."]
+                x = [(o["date"] if i in WEEKLY else o["date"][:7], float(o["value"])) for o in j["observations"] if o["value"] != "."]
                 return row(i, "US", "FRED", spec, x)
             add(i, f)
     if os.getenv("ECOS_API_KEY"):

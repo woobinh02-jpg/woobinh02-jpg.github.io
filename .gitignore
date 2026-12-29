@@ -1,1 +1,7 @@
 __pycache__/
+.cache/
+# 배포할 때마다 다시 만드는 자료. 그날의 저장본(hist)만 저장소에 남긴다
+web/data/scan/*
+!web/data/scan/hist/
+web/data/dart_all.json
+node_modules/

@@ -1,18 +1,22 @@
 <!DOCTYPE html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="ko" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Thesis Desk</title>
-<meta name="claude:search" content="한국·미국 증시 데이터를 모으고 투자 가설을 세워 자동으로 검증하는 시장 대시보드. 시장·섹터, 매크로, 종목별 페이지, 가설 보드, 일정·뉴스 화면이 있다. 마켓 터미널, 리서치 데스크 형태의 어두운 화면.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<meta name="description" content="한국·미국 증시의 주도 섹터와 주도주를 매일 같은 기준으로 찾고, 관심종목과 투자 가설을 기록하고 복기하는 개인 리서치 도구">
+<script>try{var r=document.documentElement,g=function(k){return localStorage.getItem(k)};if(g('theme'))r.dataset.theme=g('theme');if(g('hue'))r.dataset.hue='global';if(g('side'))r.dataset.side=g('side')}catch(e){}</script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="js/core.js"><link rel="modulepreload" href="js/data.js">
 </head><body>
 <a class="skip" href="#main">본문으로 건너뛰기</a>
-<header><div class="wrap bar">
- <a class="brand" href="#today"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M2 14h20" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 2.5"/><path d="M3 18l5-3 4 2 4-8 5-4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/></svg>Thesis Desk</a>
- <nav id="nav" aria-label="주 메뉴"><a href="#today">오늘</a><a href="#market">시장</a><a href="#macro">매크로</a><a href="#stock">종목</a><a href="#thesis">가설</a><a href="#feed">일정·뉴스</a></nav>
- <div class="tools"><button id="find" class="find"><span>지표·종목 검색</span><kbd>/</kbd></button><button id="hue" class="ic" aria-label="상승·하락 색 바꾸기" title="상승·하락 색 바꾸기"><i class="up">▲</i><i class="dn">▼</i></button><button id="theme" class="ic" aria-label="밝은 화면·어두운 화면 바꾸기" title="밝은 화면·어두운 화면 바꾸기">◐</button></div>
-</div></header>
+<header><button id="side" class="ic" aria-label="메뉴 접기·펼치기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<a class="brand" href="#today">Thesis Desk</a>
 <div id="tape" class="tape" aria-label="주요 지표"></div>
-<main id="main" class="wrap" tabindex="-1"><p class="empty">데이터를 불러오는 중입니다.</p></main>
-<footer class="wrap"><p id="fresh"></p><p>시세 Yahoo Finance, 금리 미 재무부·한국은행, 경제지표 FRED·한국은행, 공시 금융감독원 DART, 포지션 미 CFTC, 뉴스 각 언론사·연준 공식 RSS. This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis. 시세는 지연될 수 있고, 가설과 판정은 규칙에 따른 관찰 기록이며 투자 권유가 아닙니다.</p></footer>
-<dialog id="dlg"></dialog>
-<script src="app.js"></script></body></html>
+<div class="tools"><button id="find" class="find"><span>종목·섹터·지표 검색</span><kbd>/</kbd></button><button id="hue" class="ic" aria-label="상승·하락 색 바꾸기" title="상승·하락 색 바꾸기"><i class="up">▲</i><i class="dn">▼</i></button><button id="theme" class="ic" aria-label="밝은 화면·어두운 화면 바꾸기" title="밝은 화면·어두운 화면 바꾸기">◐</button></div></header>
+<nav id="nav" aria-label="주 메뉴"><a href="#today" data-tab="today" title="홈"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/></svg><span>홈</span><b data-badge hidden></b></a><h2>시장 분석</h2><a href="#market" data-tab="market" title="시장"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg><span>시장</span></a><a href="#macro" data-tab="macro" title="매크로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 100 18 9 9 0 000-18M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></svg><span>매크로</span></a><a href="#sectors" data-tab="sectors" title="섹터"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v11H3zM13 3h8v6h-8zM13 11h8v10h-8zM3 16h8v5H3z"/></svg><span>섹터</span></a><a href="#flow" data-tab="flow" title="수급"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg><span>수급</span></a><h2>종목 탐색</h2><a href="#scan" data-tab="scan" title="주도주 탐색기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 100 13 6.5 6.5 0 000-13M15.5 15.5L21 21M8 11l2-2 2 2 2-3"/></svg><span>주도주 탐색기</span></a><a href="#stock" data-tab="stock" title="종목"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-6 4 3 7-9M15 5h5v5"/></svg><span>종목</span></a><a href="#watch" data-tab="watch" title="관심목록"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z"/></svg><span>관심목록</span></a><h2>기록·일정</h2><a href="#notes" data-tab="notes" title="투자노트"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5zM8 9h8M8 13h8M8 17h5"/></svg><span>투자노트</span></a><a href="#feed" data-tab="feed" title="일정·뉴스"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg><span>일정·뉴스</span></a><a href="#settings" data-tab="settings" title="설정"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"/></svg><span>설정</span></a></nav><div id="shade"></div>
+<div class="page"><main id="main" tabindex="-1"><p class="empty" data-state="loading">데이터를 불러오는 중입니다.</p></main>
+<footer><p id="fresh"></p><p>시세 Yahoo Finance, 금리 미 재무부·한국은행, 경제지표 FRED·한국은행, 공시 금융감독원 DART, 포지션 미 CFTC, 주식 수 DART·SEC, 뉴스 각 언론사·연준 공식 RSS. This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis. 시세는 지연될 수 있고, 점수·단계·가설은 규칙에 따른 관찰 기록이며 투자 권유가 아닙니다.</p></footer></div>
+<aside id="panel" aria-label="종목 요약" hidden></aside>
+<nav class="bot" aria-label="빠른 메뉴"><a href="#today" data-tab="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/></svg>홈</a><a href="#scan" data-tab="scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 100 13 6.5 6.5 0 000-13M15.5 15.5L21 21M8 11l2-2 2 2 2-3"/></svg>탐색기</a><a href="#watch" data-tab="watch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z"/></svg>관심</a><a href="#notes" data-tab="notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5zM8 9h8M8 13h8M8 17h5"/></svg>투자노트</a><button id="moreb"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>더보기</button></nav>
+<dialog id="dlg"></dialog><div id="toast" role="status" hidden></div>
+<script type="module" src="js/main.js"></script></body></html>
