@@ -11,6 +11,10 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      DART_API_KEY: ${{ secrets.DART_API_KEY }}
+      ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
     environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v4
@@ -18,6 +22,12 @@ jobs:
         with: { python-version: "3.13" }
       - run: python pipeline/collect.py
       - run: python pipeline/news.py
+        continue-on-error: true
+      - run: python pipeline/econ.py
+        continue-on-error: true
+      - run: python pipeline/dart.py
+        continue-on-error: true
+      - run: python pipeline/calendar_kst.py
         continue-on-error: true
       - run: python pipeline/engine.py
       - name: 새 판정이 있을 때만 기록 저장

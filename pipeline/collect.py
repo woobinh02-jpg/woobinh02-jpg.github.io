@@ -1,6 +1,6 @@
-"""시세(Yahoo Finance)와 미국 금리(미 재무부)를 받아 web/data/series.json 에 저장.
+"""시세(Yahoo Finance)와 미국 금리(미 재무부, 한국은행)를 받아 web/data/series.json 에 저장.
 일부 수집이 실패하면 직전 값을 유지하고 stale 로 표시한다."""
-import json, csv, io, time, datetime as D, urllib.request as U, urllib.parse as P, pathlib
+import json, csv, io, os, time, datetime as D, urllib.request as U, urllib.parse as P, pathlib
 from universe import YAHOO, TREASURY
 OUT = pathlib.Path(__file__).parent.parent / "web/data/series.json"
 def get(u):
@@ -8,8 +8,8 @@ def get(u):
         try: return U.urlopen(U.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=40).read().decode()
         except Exception as e: err = e; time.sleep(3 * (i + 1))
     raise err
-def yahoo(t):
-    r = json.loads(get(f"https://query1.finance.yahoo.com/v8/finance/chart/{P.quote(t)}?range=2y&interval=1d"))["chart"]["result"][0]
+def yahoo(t, rng="2y"):
+    r = json.loads(get(f"https://query1.finance.yahoo.com/v8/finance/chart/{P.quote(t)}?range={rng}&interval=1d"))["chart"]["result"][0]
     m, off = r["meta"], r["meta"]["gmtoffset"]
     day = lambda x: str(D.datetime.fromtimestamp(x + off, D.timezone.utc).date())
     d = {day(a): c for a, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if c}
@@ -29,6 +29,15 @@ def main():
             d, live, at, full = yahoo(t); k = sorted(d)
             return {"full": full, "at": at, "live": live, "d": k, "v": [round(d[x], 4) for x in k]}   # live: 장중(미확정) 날짜
         add(t, f, dict(name=n, grp=g, region=r, unit=u, src="Yahoo Finance")); time.sleep(.2)
+    have = {l[0] for l in YAHOO}                     # 섹터 대표 종목(1년치). 관심종목과 겹치면 건너뛴다
+    for sid, c in json.loads((OUT.parent / "config.json").read_text())["sectors"].items():
+        for t, n in c["members"]:
+            if t in have: continue
+            have.add(t); kr = t.endswith((".KS", ".KQ"))
+            def f():
+                d, live, at, full = yahoo(t, "1y"); k = sorted(d)
+                return {"full": full, "at": at, "live": live, "d": k, "v": [round(d[x], 4) for x in k]}
+            add(t, f, dict(name=n, grp="member", region="KR" if kr else "US", unit="원" if kr else "$", src="Yahoo Finance")); time.sleep(.2)
     tab = {}
     def load(kind):
         code = "daily_treasury_yield_curve" if kind == "nominal" else "daily_treasury_real_yield_curve"; y = D.date.today().year; x = []
@@ -48,6 +57,12 @@ def main():
         return {"full": f"{a} - {b}", "live": None, "d": k, "v": [round(m[a][x] - m[b][x], 3) for x in k]}
     add("BEI10Y", lambda: diff("UST10Y", "TIPS10Y"), dict(name="미 기대인플레이션 10년", **base))
     add("CURVE", lambda: diff("UST10Y", "UST2Y"), dict(name="미 장단기 금리차 10년−2년", **base))
+    if os.getenv("ECOS_API_KEY"):
+        import ecos
+        for i, (stat, cyc, item, n) in ecos.DAILY.items():
+            def f():
+                x = ecos.fetch(stat, cyc, item, 730); return {"full": f"ECOS {stat} {item}", "live": None, "d": [a for a, _ in x], "v": [b for _, b in x]}
+            add(i, f, dict(name=n, grp="rate", region="KR", unit="%", src="한국은행 ECOS"))
     if len(bad) > len(YAHOO) // 2: raise SystemExit("절반 이상 수집 실패 — 기존 데이터를 유지합니다")
     OUT.write_text(json.dumps({"at": int(time.time()), "failed": bad, "series": res}, ensure_ascii=False, separators=(",", ":")))
     return res
