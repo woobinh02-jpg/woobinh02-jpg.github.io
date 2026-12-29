@@ -1,0 +1,55 @@
+"""시세(Yahoo Finance)와 미국 금리(미 재무부)를 받아 web/data/series.json 에 저장.
+일부 수집이 실패하면 직전 값을 유지하고 stale 로 표시한다."""
+import json, csv, io, time, datetime as D, urllib.request as U, urllib.parse as P, pathlib
+from universe import YAHOO, TREASURY
+OUT = pathlib.Path(__file__).parent.parent / "web/data/series.json"
+def get(u):
+    for i in range(3):
+        try: return U.urlopen(U.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=40).read().decode()
+        except Exception as e: err = e; time.sleep(3 * (i + 1))
+    raise err
+def yahoo(t):
+    r = json.loads(get(f"https://query1.finance.yahoo.com/v8/finance/chart/{P.quote(t)}?range=2y&interval=1d"))["chart"]["result"][0]
+    m, off = r["meta"], r["meta"]["gmtoffset"]
+    day = lambda x: str(D.datetime.fromtimestamp(x + off, D.timezone.utc).date())
+    d = {day(a): c for a, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if c}
+    last = day(m["regularMarketTime"]); d[last] = m["regularMarketPrice"]
+    p = m["currentTradingPeriod"]["regular"]; now = time.time()
+    return d, last if p["start"] <= now < p["end"] else None, m["regularMarketTime"], m.get("longName") or m.get("shortName") or t
+def main():
+    old = {s["id"]: s for s in json.loads(OUT.read_text())["series"]} if OUT.exists() else {}
+    res, bad = [], []
+    def add(i, fn, base):
+        try: res.append({"id": i, **base, **fn()})
+        except Exception as e:
+            bad.append(i); print("실패", i, e)
+            if i in old: res.append({**old[i], "stale": True})
+    for t, n, g, r, u in YAHOO:
+        def f():
+            d, live, at, full = yahoo(t); k = sorted(d)
+            return {"full": full, "at": at, "live": live, "d": k, "v": [round(d[x], 4) for x in k]}   # live: 장중(미확정) 날짜
+        add(t, f, dict(name=n, grp=g, region=r, unit=u, src="Yahoo Finance")); time.sleep(.2)
+    tab = {}
+    def load(kind):
+        code = "daily_treasury_yield_curve" if kind == "nominal" else "daily_treasury_real_yield_curve"; y = D.date.today().year; x = []
+        for yy in (y - 1, y):
+            for r in csv.DictReader(io.StringIO(get(f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{yy}/all?type={code}&field_tdr_date_value={yy}&page&_format=csv"))):
+                x.append((str(D.datetime.strptime(r["Date"], "%m/%d/%Y").date()), r))
+        return sorted(x, key=lambda z: z[0])
+    base = dict(grp="rate", region="US", unit="%", src="미 재무부")
+    for i, kind, col, n in TREASURY:
+        def f():
+            if kind not in tab: tab[kind] = load(kind)
+            x = [(d, float(r[col])) for d, r in tab[kind] if r.get(col)]
+            return {"full": "Daily Treasury Par Yield Curve" + (" (Real)" if kind == "real" else ""), "live": None, "d": [a for a, _ in x], "v": [b for _, b in x]}
+        add(i, f, dict(name=n, **base))
+    def diff(a, b):   # 두 금리의 차이 (같은 날짜만)
+        m = {s["id"]: dict(zip(s["d"], s["v"])) for s in res if s["id"] in (a, b)}; k = sorted(m[a].keys() & m[b].keys())
+        return {"full": f"{a} - {b}", "live": None, "d": k, "v": [round(m[a][x] - m[b][x], 3) for x in k]}
+    add("BEI10Y", lambda: diff("UST10Y", "TIPS10Y"), dict(name="미 기대인플레이션 10년", **base))
+    add("CURVE", lambda: diff("UST10Y", "UST2Y"), dict(name="미 장단기 금리차 10년−2년", **base))
+    if len(bad) > len(YAHOO) // 2: raise SystemExit("절반 이상 수집 실패 — 기존 데이터를 유지합니다")
+    OUT.write_text(json.dumps({"at": int(time.time()), "failed": bad, "series": res}, ensure_ascii=False, separators=(",", ":")))
+    return res
+if __name__ == "__main__":
+    for s in main(): print(s["id"], s["name"], "|", s["full"], s["d"][0], len(s["d"]), list(zip(s["d"], s["v"]))[-2:], s["live"] or "")

@@ -1,0 +1,34 @@
+name: 데이터 갱신과 배포
+on:
+  schedule:
+    - cron: "7,37 * * * 1-5"     # 평일 30분마다 (GitHub 사정에 따라 늦어질 수 있음)
+    - cron: "7 0 * * 6"          # 토요일 오전 9:07, 금요일 미국장 반영
+  push: { branches: [main], paths-ignore: ["web/data/**"] }
+  workflow_dispatch:
+permissions: { contents: write, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: python pipeline/collect.py
+      - run: python pipeline/news.py
+        continue-on-error: true
+      - run: python pipeline/engine.py
+      - name: 새 판정이 있을 때만 기록 저장
+        run: |
+          if ! git diff --quiet -- web/data/hypotheses.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add web/data && git commit -m "데이터와 판정 기록 갱신" && git pull --rebase && git push
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: web }
+      - id: deploy
+        uses: actions/deploy-pages@v4
