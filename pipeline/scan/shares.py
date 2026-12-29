@@ -13,12 +13,14 @@ def kr(ids):
         for yy, rc in ((y, "11014"), (y, "11012"), (y, "11013"), (y - 1, "11011")):
             try: r = json.loads(S.http(f"{u}stockTotqySttus.json?crtfc_key={key}&corp_code={m[i[:6]]}&bsns_year={yy}&reprt_code={rc}"))
             except Exception: continue
-            for x in r.get("list", []):
-                n = re.sub(r"[^\d]", "", x.get("istc_totqy") or "")
-                if x.get("se", "").replace(" ", "") in ("보통주", "의결권있는주식", "보통주식") and n: out[i] = dict(n=int(n), d=x.get("stlm_dt") or f"{yy}", src="DART 주식총수"); return
+            rows = [(re.sub(r"\s", "", x.get("se") or ""), re.sub(r"[^\d]", "", x.get("istc_totqy") or "")) for x in r.get("list", [])]; rows = [(a, int(n)) for a, n in rows if n and int(n) > 0]
+            pick = [n for a, n in rows if "보통" in a or a.startswith("의결권있는")] or ([n for a, n in rows if a == "합계"] if not any("우선" in a or "종류" in a for a, _ in rows) else [])
+            if pick: out[i] = dict(n=pick[0], d=(r["list"][0].get("stlm_dt") or f"{yy}"), src="DART 주식총수"); return
+            if rows: print("주식 종류 이름 확인 필요", i, yy, rc, [a for a, _ in rows][:6])
     with ThreadPoolExecutor(5) as ex: list(ex.map(one, [i for i in ids if i[:6] in m]))
     return out
 def us(rows):
+    if not rows: return {}
     out = {}; t = D.date.today(); q = [(t.year - (1 if (t.month - 1) // 3 + 1 - k <= 0 else 0), ((t.month - 1) // 3 - k) % 4 + 1) for k in range(4)]; cik = {}
     for r in rows: cik.setdefault(r["cik"], []).append(r["id"])
     for y, n in reversed(q):
@@ -29,9 +31,10 @@ def us(rows):
     return out
 def main():
     old = load(); age = (time.time() - max([time.mktime(time.strptime(v["at"], "%Y-%m-%d")) for v in old.values()], default=0)) / 86400
-    if old and age < 7 and "-f" not in sys.argv: return print("주식 수는 최근 7일 안에 갱신됨", len(old))
-    new = {}
-    for f, a in ((kr, [r["id"] for r in S.universe("KR")[0]]), (us, S.universe("US")[0])):
+    ids = [r["id"] for r in S.universe("KR")[0]]; miss = [i for i in ids if i not in old]
+    if old and age < 7 and not miss and "-f" not in sys.argv: return print("주식 수는 최근 7일 안에 갱신됨", len(old))
+    new = {}; full = not old or age >= 7 or "-f" in sys.argv
+    for f, a in ((kr, ids if full else miss), (us, S.universe("US")[0] if full else [])):
         try: new |= f(a)
         except Exception as e: print("주식 수 실패", f.__name__, type(e).__name__)
     for v in new.values(): v["at"] = str(D.date.today())
