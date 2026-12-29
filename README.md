@@ -32,7 +32,7 @@ python -m http.server 8000 -d web
 | 이름 | 발급처 | 채워지는 것 |
 |---|---|---|
 | `DART_API_KEY` | opendart.fss.or.kr | 관심종목 공시, 분기 실적 |
-| `ECOS_API_KEY` | ecos.bok.or.kr/api | 국고채·기준금리, 한국 물가·수출·실업률 |
+| `ECOS_API_KEY` | ecos.bok.or.kr/api | 국고채·기준금리, 한국 물가·수출·실업률, 외국인 수급 |
 | `FRED_API_KEY` | fredaccount.stlouisfed.org/apikeys | 미국 물가·고용·소비 |
 
 없으면 해당 칸만 비고 나머지는 정상 작동합니다. 경제 일정은 2027년분이 들어 있어 해마다 `pipeline/calendar_kst.py`를 고쳐야 합니다.
@@ -60,5 +60,5 @@ python -m http.server 8000 -d web
 ## 알아둘 점
 
 - 시세는 Yahoo Finance의 비공식 경로를 쓰므로 지연되거나 막힐 수 있습니다. 실패한 지표는 이전 값을 유지합니다.
-- 외국인 수급은 들어 있지 않습니다.
+- 외국인 수급은 한국은행 ECOS의 시장 전체 합계입니다. 증권사 API의 종목별 수급은 재배포가 제한되어 공개 사이트에 넣지 않습니다.
 - 가설 여러 개를 같은 2년 자료로 시험하므로 우연히 통과하는 것이 섞일 수 있습니다.

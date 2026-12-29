@@ -1,4 +1,4 @@
-"""물가·고용·수출(FRED, ECOS)과 투기적 포지션(CFTC) → web/data/econ.json. 키가 없는 자료는 건너뛴다."""
+"""물가·고용·수출(FRED, ECOS), 투자자 수급(ECOS), 투기적 포지션(CFTC) → web/data/econ.json. 키가 없는 자료는 건너뛴다."""
 import json, os, time, pathlib, datetime as D, urllib.request as U, urllib.parse as P
 OUT = pathlib.Path(__file__).parent.parent / "web/data/econ.json"
 # 이름, 계산(yoy 전년비 %, mom 전월차, lvl 수준), 단위, 뜻
@@ -36,6 +36,16 @@ def main():
         for c, spec in KR.items():
             if not spec: continue
             stat, item = c.split("/", 1); add(c, lambda: row(c, "KR", "한국은행 ECOS", spec, ecos.fetch(stat, "M", item, 5 * 365 if os.environ["ECOS_API_KEY"] != "sample" else 270)))
+    flow = old.get("flow", {})
+    if os.getenv("ECOS_API_KEY"):
+        try:
+            sm = os.environ["ECOS_API_KEY"] == "sample"; new = {}
+            for k, item in (("kospi", "0030000"), ("kosdaq", "0113000")):          # 외국인 순매수, 억원
+                x = ecos.fetch("802Y001", "D", item, 200); new[k] = dict(d=[a for a, _ in x], v=[round(b) for _, b in x])
+            for k, item in (("ind", "S22CB"), ("org", "S22CA"), ("frg", "S22CC")):   # 월별 순매수, 백만원 → 억원
+                x = ecos.fetch("901Y055", "M", item + "/VA", 120 if sm else 400); new[k] = dict(d=[a for a, _ in x], v=[round(b / 100) for _, b in x])
+            flow = new
+        except Exception as e: bad.append("수급"); print("실패 수급", type(e).__name__)
     try:
         q = P.urlencode({"$select": "cftc_contract_market_code as c,report_date_as_yyyy_mm_dd as d,noncomm_positions_long_all as l,noncomm_positions_short_all as s,open_interest_all as o",
             "$where": "cftc_contract_market_code in(%s) and report_date_as_yyyy_mm_dd>'%s'" % (",".join(f"'{c}'" for c in COT), D.date.today() - D.timedelta(days=3 * 365)), "$order": "report_date_as_yyyy_mm_dd", "$limit": "5000"})
@@ -46,6 +56,6 @@ def main():
             sh = [a / o * 100 for _, a, o in x]                    # 미결제약정 대비 순포지션 비중
             cot.append(dict(id=c, name=n, date=x[-1][0], net=x[-1][1], chg=x[-1][1] - x[-2][1], share=round(sh[-1], 1), pct=round(sum(z <= sh[-1] for z in sh) / len(sh) * 100), n=len(x), v=[round(z, 1) for z in sh[-60:]]))
     except Exception as e: bad.append("CFTC"); print("실패 CFTC", e); cot = old.get("cot", [])
-    OUT.write_text(json.dumps(dict(at=int(time.time()), failed=bad, on=dict(us=bool(os.getenv("FRED_API_KEY")), kr=bool(os.getenv("ECOS_API_KEY"))), items=items, cot=cot), ensure_ascii=False, separators=(",", ":")))
-    print(len(items), [(x["name"], x["d"][-1], x["v"][-1]) for x in items], [(x["name"], x["net"], x["share"], x["pct"], x["n"]) for x in cot], bad)
+    OUT.write_text(json.dumps(dict(at=int(time.time()), failed=bad, on=dict(us=bool(os.getenv("FRED_API_KEY")), kr=bool(os.getenv("ECOS_API_KEY"))), items=items, cot=cot, flow=flow), ensure_ascii=False, separators=(",", ":")))
+    print("수급", {k: (v["d"][-1], v["v"][-3:]) for k, v in flow.items()}, len(items), [(x["name"], x["d"][-1], x["v"][-1]) for x in items], [(x["name"], x["net"], x["share"], x["pct"], x["n"]) for x in cot], bad)
 if __name__ == "__main__": main()
