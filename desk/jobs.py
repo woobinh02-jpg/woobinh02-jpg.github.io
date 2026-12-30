@@ -94,17 +94,18 @@ def health():
 def due(t, force=False):
     """지금 해야 할 작업. 예약 실행은 30분마다 이 판단만 하고, 할 일이 없으면 바로 끝난다"""
     a = {n: stat(n) for n in JOBS}; T = time.time(); ok = lambda n: a[n].get("ok") or 0; day = lambda x: ymd(D.datetime.fromtimestamp(x, t.tzinfo)) if x else ""; today = ymd(t); m = hm(t); wk = t.weekday() < 5; busyhr = wk and 800 <= m <= 2130 or t.weekday() == 5 and m < 1000
-    fresh = lambda n, mins: T - ok(n) < mins * 60; out = []
+    # 간격은 끝난 시각이 아니라 시작한 시각부터 잰다(오래 걸린 작업이 한 번씩 건너뛰지 않게). 일부만 성공했으면 다음 차례에 바로 다시 한다
+    fresh = lambda n, mins: a[n].get("st") != "part" and ok(n) and T - min(ok(n), a[n].get("start") or ok(n)) < mins * 60; out = []
     for n in ("series", "scan", "news", "filings"):
         if force or not fresh(n, 25 if busyhr else 720): out.append(n)
     for n in ("econ", "calendar", "listed", "shares", "dart", "engine"):
         if force and n in ("econ", "calendar", "dart", "engine") or day(ok(n)) != today: out.append(n)
     try: full = json.loads((place.OUT / "dart_fin_meta.json").read_text(encoding="utf-8")).get("full")
     except (OSError, ValueError): full = False
-    if day(ok("fin")) != today or not full and not fresh("fin", 25): out.append("fin")
+    if day(ok("fin")) != today or not full and T - ok("fin") >= 1500: out.append("fin")
     s = db.meta("fstate") or {}; mark = lambda h, mi: t.replace(hour=h, minute=mi, second=0, microsecond=0).timestamp(); f = ok("flow"); part = a["flow"].get("st") in ("part", "cut", "fail")
     slot = max([x for x in ([mark(17, 10), mark(18, 40)] if wk else []) if x <= T] + [mark(8, 0) if m >= 800 else 0])      # 17:10 1차, 18:40 재확인, 아침에 전날 값 재확인
-    if f < slot or part and not fresh("flow", 25) and a["flow"].get("st") != "act": out.append("flow")
+    if f < slot or part and T - max(ok("flow"), a["flow"].get("stop") or 0) >= 1500 and a["flow"].get("st") != "act": out.append("flow")
     if force and "flow" not in out: out.append("flowwatch")
     if day(ok("backup")) != today and (m >= 1740 or day(ok("backup")) < ymd(t - D.timedelta(days=1))): out.append("backup")
     return out

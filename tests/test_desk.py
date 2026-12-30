@@ -76,7 +76,7 @@ class Store(Base):
         try:
             n = at("2026-12-30T17:10:05"); s.assertIn("flow", jobs.due(n)); jobs.stat("flow", ok=int(n.timestamp()) + 60, st="ok"); s.assertNotIn("flow", jobs.due(at("2026-12-30T17:40:00"))); s.assertIn("flow", jobs.due(at("2026-12-30T18:40:10")))      # 재확인
             jobs.stat("flow", ok=int(at("2026-12-30T18:50:00").timestamp())); s.assertNotIn("flow", jobs.due(at("2026-12-30T20:10:00"))); s.assertIn("flow", jobs.due(at("2026-12-31T09:00:00")))      # 다음 날 켰을 때 보충
-            [jobs.stat(x, ok=int(at("2026-12-30T10:00:00").timestamp()), st="ok") for x in jobs.JOBS]; s.assertNotIn("scan", jobs.due(at("2026-12-30T10:10:00"))); s.assertIn("scan", jobs.due(at("2026-12-30T10:40:00")))
+            [jobs.stat(x, ok=int(at("2026-12-30T10:00:00").timestamp()), st="ok") for x in jobs.JOBS]; s.assertNotIn("scan", jobs.due(at("2026-12-30T10:10:00"))); s.assertIn("scan", jobs.due(at("2026-12-30T10:40:00"))); b = int(at("2026-12-30T10:10:00").timestamp()); jobs.stat("scan", start=b, ok=b + 480); s.assertIn("scan", jobs.due(at("2026-12-30T10:40:00"))); s.assertNotIn("scan", jobs.due(at("2026-12-30T10:30:00"))); jobs.stat("scan", st="part"); s.assertIn("scan", jobs.due(at("2026-12-30T10:20:00")))
         finally: jobs.time.time = real
 @unittest.skipUnless(cryptography, "cryptography 없음")
 class Backup(Base):
