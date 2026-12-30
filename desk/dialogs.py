@@ -26,12 +26,13 @@ def kiwoom(r):
     out(1, "키움에 확인한 뒤 Windows 자격 증명 관리자에 저장했습니다"); messagebox.showinfo("키움 연결", "저장했습니다. 화면에서 '연결 테스트'를 누르세요.\n\n키 파일 원본은 그대로 두었습니다. 다른 사람이 볼 수 없는 곳에 보관하세요.", parent=r)
 def data(r):
     import re, urllib.request, urllib.parse
-    v = vault.open_vault(); N = [("DART_API_KEY", "DART (공시·실적)", r"[0-9a-f]{40}"), ("ECOS_API_KEY", "한국은행 ECOS", r"[A-Z0-9]{20}"), ("FRED_API_KEY", "FRED (미국 지표)", r"[0-9a-f]{32}")]
+    v = vault.open_vault(); N = [("DART_API_KEY", "DART (공시·실적)", r"[0-9a-f]{40}"), ("ECOS_API_KEY", "한국은행 ECOS", r"[A-Z0-9]{20}"), ("FRED_API_KEY", "FRED (미국 지표)", r"[0-9a-f]{32}"), ("DATA_GO_KR_SERVICE_KEY", "공공데이터포털 (수출·증시자금)", r"[\w%+/=\-]{30,200}"), ("KOSIS_API_KEY", "KOSIS (제조업 재고)", r"[\w=+/]{20,100}"), ("EIA_API_KEY", "EIA (미국 에너지)", r"[0-9A-Za-z]{30,60}")]
     def test(n, x):
-        u = {"DART_API_KEY": "https://opendart.fss.or.kr/api/company.json?" + urllib.parse.urlencode(dict(crtfc_key=x, corp_code="00126380")), "ECOS_API_KEY": f"https://ecos.bok.or.kr/api/KeyStatisticList/{x}/json/kr/1/1", "FRED_API_KEY": "https://api.stlouisfed.org/fred/series?" + urllib.parse.urlencode(dict(series_id="GDP", api_key=x, file_type="json"))}[n]
+        if n == "DATA_GO_KR_SERVICE_KEY": return None              # 자료마다 활용 신청이 따로라 한 번의 호출로 맞는 키인지 가를 수 없다. 실제 받기 결과는 데이터 연결 현황에서 확인한다
+        u = {"DART_API_KEY": "https://opendart.fss.or.kr/api/company.json?" + urllib.parse.urlencode(dict(crtfc_key=x, corp_code="00126380")), "ECOS_API_KEY": f"https://ecos.bok.or.kr/api/KeyStatisticList/{x}/json/kr/1/1", "FRED_API_KEY": "https://api.stlouisfed.org/fred/series?" + urllib.parse.urlencode(dict(series_id="GDP", api_key=x, file_type="json")), "KOSIS_API_KEY": "https://kosis.kr/openapi/statisticsSearch.do?" + urllib.parse.urlencode(dict(method="getList", apiKey=x, format="json", jsonVD="Y", searchNm="제조업", resultCount=1)), "EIA_API_KEY": "https://api.eia.gov/v2/petroleum?" + urllib.parse.urlencode(dict(api_key=x))}[n]
         try: t = urllib.request.urlopen(u, timeout=20).read().decode("utf-8", "replace")
         except Exception as e: return "연결하지 못했습니다" if getattr(e, "code", 0) not in (400, 401, 403) else "제공처가 키를 거절했습니다"
-        return None if {"DART_API_KEY": '"000"', "ECOS_API_KEY": "KeyStatisticList", "FRED_API_KEY": "seriess"}[n] in t else "제공처가 키를 거절했습니다"
+        return None if {"DART_API_KEY": '"000"', "ECOS_API_KEY": "KeyStatisticList", "FRED_API_KEY": "seriess", "KOSIS_API_KEY": "TBL_ID", "EIA_API_KEY": "routes"}[n] in t else "제공처가 키를 거절했습니다"
     def check(x):
         if not any(x): return "하나 이상 입력하세요. 비워 둔 칸은 바꾸지 않습니다."
         for (n, t, p), a in zip(N, x):
@@ -40,7 +41,17 @@ def data(r):
             if a and (m := test(n, a)): return f"{t}: {m}"
         for (n, t, p), a in zip(N, x):
             if a: v.set("Api/" + n, a)
-    h = vault.have(v); ok = form(r, "공시·지표 키 등록", "각 기관에서 받은 키를 붙여 넣으세요(Ctrl+V). 제공처에 확인한 뒤 이 PC의 자격 증명 관리자에만 저장합니다. 비워 둔 칸은 지금 상태를 유지합니다.", [(f"{t}{' (등록됨)' if h[k] else ''}", True) for (n, t, p), k in zip(N, ("dart", "ecos", "fred"))], check); out(bool(ok), "키를 저장했습니다" if ok else "취소했습니다")
+    h = vault.have(v); ok = form(r, "공시·지표 키 등록", "각 기관에서 받은 키를 붙여 넣으세요(Ctrl+V). 제공처에 확인한 뒤 이 PC의 자격 증명 관리자에만 저장합니다. 비워 둔 칸은 지금 상태를 유지합니다.", [(f"{t}{' (등록됨)' if h[k] else ''}", True) for (n, t, p), k in zip(N, ("dart", "ecos", "fred", "portal", "kosis", "eia"))], check); out(bool(ok), "키를 저장했습니다" if ok else "취소했습니다")
+def telegram(r):
+    import re, urllib.request
+    v = vault.open_vault()
+    def check(x):
+        if not re.fullmatch(r"\d{6,12}:[\w-]{30,60}", x[0]): return "봇 토큰의 형식이 예상과 다릅니다. BotFather가 준 글자를 그대로 붙여 넣으세요."
+        try: ok = b'"ok":true' in urllib.request.urlopen(f"https://api.telegram.org/bot{x[0]}/getMe", timeout=20).read()
+        except Exception as e: return "텔레그램이 토큰을 거절했습니다" if getattr(e, "code", 0) in (401, 404) else "텔레그램에 연결하지 못했습니다"
+        if not ok: return "텔레그램이 토큰을 거절했습니다"
+        v.set("Telegram/token", x[0])
+    ok = form(r, "텔레그램 봇 토큰 등록", "BotFather에게 받은 토큰을 붙여 넣으세요(Ctrl+V). 이 PC의 자격 증명 관리자에만 저장하고 화면·기록·백업에는 남기지 않습니다.", [("봇 토큰", True)], check); out(bool(ok), "봇 토큰을 저장했습니다" if ok else "취소했습니다")
 def folder(r):
     from tkinter import filedialog, messagebox
     d = filedialog.askdirectory(parent=r, title="백업을 저장할 폴더", initialdir=place.machine()["backup"])
@@ -70,7 +81,7 @@ def restore(r):
     ok = form(r, "복구 암호", f"{pathlib.Path(f).name}\n확인을 누르면 파일을 풀어 검사합니다. 지금 자료는 아직 바뀌지 않습니다.", [("복구 암호", True)], check); out(bool(ok), "백업을 검사했습니다. 화면에서 내용을 보고 복원을 누르세요" if ok else "취소했습니다")
 def main():
     db.init(); w = sys.argv[1]; r = None
-    try: r = root(); dict(kiwoom=kiwoom, data=data, folder=folder, password=password, restore=restore)[w](r)
+    try: r = root(); dict(kiwoom=kiwoom, data=data, telegram=telegram, folder=folder, password=password, restore=restore)[w](r)
     except ImportError: out(0, "이 PC의 파이썬에 창 기능(tkinter)이 없습니다. python.org 에서 받은 파이썬으로 다시 설치하세요.")
     except (K.Stop, vault.VaultError) as e:
         out(0, str(e))

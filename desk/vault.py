@@ -1,7 +1,7 @@
 """인증키 보관. Windows 에서는 자격 증명 관리자, 다른 운영체제에서는 환경변수(읽기만). 값은 화면·로그·백업에 내보내지 않는다."""
 import ctypes, os, re
 PREFIX = "ThesisDesk/"
-NAMES = {"Kiwoom/appkey", "Kiwoom/secretkey", "Api/DART_API_KEY", "Api/ECOS_API_KEY", "Api/FRED_API_KEY", "Backup/key"}
+NAMES = {"Kiwoom/appkey", "Kiwoom/secretkey", "Api/DART_API_KEY", "Api/ECOS_API_KEY", "Api/FRED_API_KEY", "Api/DATA_GO_KR_SERVICE_KEY", "Api/KOSIS_API_KEY", "Api/EIA_API_KEY", "Telegram/token", "Backup/key"}
 class VaultError(Exception): pass
 class WinVault:
     def __init__(s):
@@ -40,4 +40,4 @@ def have(v=None):
     v = v or open_vault()
     try: g = {n: bool(v.get(n)) for n in NAMES}
     except VaultError: g = {n: False for n in NAMES}
-    return dict(kiwoom=g["Kiwoom/appkey"] and g["Kiwoom/secretkey"], dart=g["Api/DART_API_KEY"], ecos=g["Api/ECOS_API_KEY"], fred=g["Api/FRED_API_KEY"], backup=g["Backup/key"])
+    return dict(kiwoom=g["Kiwoom/appkey"] and g["Kiwoom/secretkey"], dart=g["Api/DART_API_KEY"], ecos=g["Api/ECOS_API_KEY"], fred=g["Api/FRED_API_KEY"], portal=g["Api/DATA_GO_KR_SERVICE_KEY"], kosis=g["Api/KOSIS_API_KEY"], eia=g["Api/EIA_API_KEY"], tg=g["Telegram/token"], backup=g["Backup/key"])

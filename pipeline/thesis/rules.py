@@ -121,6 +121,12 @@ def macro(W):
             feat=[(f"{s} {n}일 변화", col(x, 1)), ("대상 20일 수익률", col(ret(P, 20), 1)), ("지수 20일 변동성", col(rv(W, BM[mk], mk, 20), 1))], evid=[ev(sg, f"{s} {n}일 변화(신호가 유지되는지)", u, d, col(x, 1), th2 * .5, sg), ev("t5", "대상의 5일 수익률" + (" (비교 대상 대비)" if b else ""), "%p" if b else "%", 1 if op == ">" else -1, col(ret(P, 5) - (ret(W.px(b, mk), 5) if b else 0), 1), .3)],
             why=why, anti=anti, see=see, inv=f"{s}의 {n}거래일 변화가 반대 부호로 바뀌면 전제가 사라진 것으로 봄", bad=lambda t0, t, j, y, x=x, d=d: x[t] * d < 0))
     return o
+def risk_gap(W):
+    """변동성은 잠잠한데 신용 쪽 긴장은 커질 때"""
+    if "ofr:Credit" not in W.S or "^VIX" not in W.S or "US" not in W.m: return []
+    v, c = W.align("^VIX", "US"), W.align("ofr:Credit", "US"); dv, dc = ret(v, 20), c - lag(c, 20); P = W.px("^GSPC", "US")
+    return [Rule(id="riskgap", name="변동성과 신용위험의 엇갈림", grp="시장", mk="US", h=10, metric="dir", op="<", objs=["^GSPC"], fire=col(once((dv <= 0) & (dc >= .1)), 1), disc="market", prem=("위험 회피",), q=lambda o: "주가 변동성은 줄었는데 신용 긴장은 커졌습니다. 10거래일 뒤 S&P 500이 지금보다 낮을까?", trig="VIX는 20거래일 전보다 낮은데 OFR 신용 스트레스는 0.1 이상 높아진 첫날(신용 지수는 이틀 늦게 나온 값을 씀)", obs=[("VIX 20일 변화", "%", col(dv, 1)), ("신용 스트레스 20일 변화", "", col(dc, 1))],
+        feat=[("VIX", col(v, 1)), ("신용 스트레스", col(c, 1)), ("S&P 500 20일 수익률", col(ret(P, 20), 1))], evid=[ev("credit", "신용 스트레스 5일 변화", "", 1, col(c - lag(c, 5), 1), .03), ev("vix", "VIX 5일 변화", "%", 1, col(ret(v, 5), 1), 3)], why="회사채 시장이 주식 시장보다 먼저 위험을 알아차리는 때가 있습니다.", anti="신용 지수의 작은 움직임은 발행 물량 같은 기술적 요인일 수 있습니다.", see="신용 스트레스가 계속 오르는지", inv="신용 스트레스가 20일 전 수준으로 돌아오면 전제가 사라진 것으로 봄", bad=lambda t0, t, j, y: dc[t] <= 0)]
 def flow_div(W):
     """가격과 실제 수급의 엇갈림. 증권사에서 받은 실제 순매수가 있을 때만(개인용) 만든다"""
     F = W.ctx.get("flow")
@@ -143,4 +149,4 @@ def build(W):
     if "KR" in W.m: o += [breadth(W, "KOSPI"), breadth(W, "KOSDAQ"), spread(W)] if "^KQ11" in W.S else [breadth(W, "KOSPI"), spread(W)]
     if "KR" in W.m and "^SOX" in W.S and "반도체" in W.m["KR"]["sx"]: o.append(sox_next(W))
     if "US" in W.m: o.append(breadth(W, "SPX"))
-    return o + macro(W) + flow_div(W)
+    return o + macro(W) + risk_gap(W) + flow_div(W)

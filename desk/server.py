@@ -1,6 +1,6 @@
 """로컬 화면 서버. 127.0.0.1 에만 열고, 주소(Host)와 요청 출처를 확인한다. 인증키는 어떤 응답에도 넣지 않는다."""
 import base64, hashlib, hmac, http.server, json, mimetypes, os, pathlib, re, secrets, subprocess, sys, threading, time, urllib.parse
-from . import VERSION, backup, db, diag, flows, jobs, place, schedule, vault
+from . import VERSION, backup, db, diag, flows, jobs, place, schedule, telegram, vault
 WEB = place.APP / "web"; TOKEN = secrets.token_urlsafe(32); WRITE = threading.Lock(); LOOP = "127.0.0.1"
 mimetypes.add_type("text/javascript", ".js")
 def spawn(*a, window=False):
@@ -51,13 +51,14 @@ class Http(http.server.BaseHTTPRequestHandler):
             if m := re.fullmatch(r"/api/flow/(\d[0-9A-Z]{5})", p): return s.out(200, flows.detail(m[1]))
             if s.remote: return s.out(403, dict(err="이 기능은 노트북에서만 쓸 수 있습니다"))
             if p == "/api/state": return s.out(200, state())
+            if p == "/api/tg": return s.out(200, telegram.view())
             if p == "/api/diag": return s.out(200, diag.load())
             if m := re.fullmatch(r"/api/log/(\w+)", p):
                 f = place.LOGS / f"{m[1]}.log"; return s.out(200, dict(t=f.read_text(encoding="utf-8", errors="replace")[-12000:] if m[1] in jobs.JOBS and f.exists() else "기록이 없습니다"))
             return s.out(404, dict(err="없는 기능"))
         if p in ("/", "/index.html"):
             h = (WEB / "index.html").read_text(encoding="utf-8"); h = h.replace('<meta charset="utf-8">', f'<meta charset="utf-8"><meta name="td-local" content="{TOKEN}"{" data-remote" if s.remote else ""}>', 1); hs = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(x.encode()).digest()).decode()}'" for x in re.findall(r"<script>(.*?)</script>", h, re.S))
-            return s.out(200, h.encode(), "text/html; charset=utf-8", Content_Security_Policy=f"default-src 'none'; script-src 'self' {hs}; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            return s.out(200, h.encode(), "text/html; charset=utf-8", Content_Security_Policy=f"default-src 'none'; script-src 'self' {hs}; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' data:; connect-src 'self'; frame-src https://t.me; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         for root, rel in ([(place.OUT, p[6:])] if p.startswith("/data/") else [(WEB, p[1:])]):
             f = (root / rel).resolve()
             if root.resolve() in f.parents and f.is_file() and not (root == WEB and "data" in f.relative_to(WEB.resolve()).parts[:1]):
@@ -95,12 +96,12 @@ class Http(http.server.BaseHTTPRequestHandler):
             with WRITE: return flows.test()
         if a == "dialog":
             w = b.get("what")
-            if w not in ("kiwoom", "data", "folder", "password", "restore"): return 400, dict(err="없는 창입니다")
+            if w not in ("kiwoom", "data", "telegram", "folder", "password", "restore"): return 400, dict(err="없는 창입니다")
             q = getattr(s.server, "dlg", None)
             if q and q.poll() is None: return 409, dict(err="이미 열린 창이 있습니다. 작업 표시줄을 확인하세요")
             s.server.dlg = spawn("desk.dialogs", w); return
         if a == "forget":
-            w = dict(kiwoom=["Kiwoom/appkey", "Kiwoom/secretkey"], data=["Api/DART_API_KEY", "Api/ECOS_API_KEY", "Api/FRED_API_KEY"]).get(b.get("what"))
+            w = dict(kiwoom=["Kiwoom/appkey", "Kiwoom/secretkey"], data=["Api/DART_API_KEY", "Api/ECOS_API_KEY", "Api/FRED_API_KEY", "Api/DATA_GO_KR_SERVICE_KEY", "Api/KOSIS_API_KEY", "Api/EIA_API_KEY"]).get(b.get("what"))
             if not w: return 400, dict(err="없는 항목입니다")
             v = vault.open_vault(); [v.delete(x) for x in w]; return
         if a == "auto":
@@ -118,6 +119,33 @@ class Http(http.server.BaseHTTPRequestHandler):
                 with WRITE: return backup.apply()
             except backup.BackupError as e: return 409, dict(err=str(e))
         if a == "restore-cancel": backup.cancel(); return
+        if a == "tg":
+            w = b.get("what")
+            try:
+                with WRITE:
+                    if w == "pair": return telegram.pair()
+                    if w in ("yes", "no"): telegram.confirm(w == "yes")
+                    elif w == "unlink": telegram.unlink()
+                    elif w == "test": telegram.test()
+                    elif w == "set" and b.get("k") in ("recv", "send", "reply"):
+                        if b.get("on") and b["k"] == "send" and not telegram.conf()["chat"]: return 409, dict(err="먼저 본인 확인을 마치세요")
+                        telegram.conf(**{b["k"]: bool(b.get("on"))})
+                    else: return 400, dict(err="없는 항목입니다")
+            except telegram.Fail as e: return 409, dict(err=str(e))
+            return telegram.view()
+        if a == "times":
+            t = str(b.get("t"))
+            if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d,([01]\d|2[0-3]):[0-5]\d", t) or not t[:5] < "09:00" <= "15:40" <= t[6:]: return 400, dict(err="장전은 09:00 전, 마감은 15:40 뒤로 정하세요")
+            place.machine(brief=t); return
+        if a == "csv":
+            sys.path.insert(0, str(place.APP / "pipeline")) if str(place.APP / "pipeline") not in sys.path else None
+            import extra; k = b.get("src")
+            if k not in extra.SRC: return 400, dict(err="없는 자료입니다")
+            f = place.STATE / "extra" / f"{k}.csv"
+            if b.get("text") is None: f.unlink(missing_ok=True); return
+            ok, bad = extra.inbox(str(b["text"])[:5_000_000])
+            if bad or not ok: return 400, dict(err="파일을 넣지 않았습니다. " + " / ".join(bad[:4] or ["값이 없습니다"]))
+            f.parent.mkdir(parents=True, exist_ok=True); place.write(f, str(b["text"])); spawn("desk.jobs", "extra", "thesis"); return dict(ok=1, msg=f"{len(ok)}개 자료, {sum(len(x['v']) for x in ok)}개 값을 넣었습니다")
         if a == "quit": threading.Thread(target=s.server.shutdown, daemon=True).start(); return
         return 404, dict(err="없는 기능")
 class Server(http.server.ThreadingHTTPServer):
@@ -135,6 +163,7 @@ def main():
     try: lock = jobs.Lock("_server"); lock.__enter__()
     except jobs.Busy: return print("이미 실행 중입니다")
     s = open_server(); info = place.RUN / "server.json"; place.write(info, json.dumps(dict(port=s.server_address[1], pid=os.getpid(), token=TOKEN))); print("열림", s.server_address)
+    threading.Thread(target=telegram.loop, daemon=True).start()
     if "--quiet" not in sys.argv:
         if not (place.OUT / "scan/latest-KR.json").exists(): spawn("desk.jobs", "now")
         elif place.machine()["auto"]: schedule.upgrade(); spawn("desk.jobs", "auto")                     # 꺼져 있던 동안의 것을 보충

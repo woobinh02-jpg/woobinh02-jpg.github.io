@@ -4,7 +4,7 @@ import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().par
 import paths
 import datetime as D, json, re, time
 import numpy as np
-import brief as B
+import brief as B, cases
 from thesis import engine as E, links, rules, world
 OUT = paths.OUT; KST = E.KST; DIR = OUT / "thesis"; KEEP = 45
 def rd(f, d=None):
@@ -95,6 +95,17 @@ def users(en, H, hy):
         n = 1 if t == "line" else int(r.get("n") or 0)
         if t == "man": n = 0
         H[k] = en.ask(k, "fork" if str(u.get("src") or "").startswith("th:") else "user", "mine", "내가 작성", "내 가설", mk, ob if t != "man" else (ob or ""), r.get("b") if t == "rel" else None, n, t, ">=" if t == "line" else "<" if t == "dir" and (r.get("sign") or 1) < 0 or r.get("op") == "<" else ">", u["q"], t0 or u["d"], line=r.get("line"), due=u.get("due") if t == "man" else None, made=u.get("at") or int(en.now.timestamp()), user=u["id"], src=u.get("src"), mine=u.get("view"), why=u.get("mine") or "", anti=u.get("anti") or "", trig=u.get("fact") or "", see="", inv="", **(dict(crit="숫자로 정한 기준이 없어 직접 판정. 판정하려면 대상, 비교 대상, 기간이 필요합니다") if t == "man" else {}))
+def trade(en, H, meta):
+    """월 수출 통계가 새로 나온 날: 숫자가 이미 주가에 들어가 있었는지 묻는다. 발표를 처음 받은 날의 종가부터 잰다"""
+    X = {s["id"]: s for s in (rd("extra.json") or {}).get("series", [])}; z = en.W.m.get("KR"); new = []; seen = meta.setdefault("mon", {})
+    if not z or en.now >= E.deadline("KR", z["days"][-1]): return new
+    for i, sec, nm in (("exp:850423:US", "AI 전력설비", "미국향 대형 변압기"), ("exp:8542:ALL", "반도체", "반도체")):
+        s = X.get(i); g = cases.yoy3(s); first = i not in seen
+        if not s or g is None or seen.get(i) == s["d"][-1]: continue
+        seen[i] = s["d"][-1]; o = f"sec:KR:{sec}"
+        if first or sec not in z["sx"] or g < 20: continue           # 처음 연결한 날의 값은 이미 지난 발표라 신호로 쓰지 않는다
+        pre = E.r2(rules.ex(en.W, "KR", [o], 20)[-1, 0]); k = E.hid("trade", i, s["d"][-1]); H[k] = en.ask(k, "auto", "trade", "수출 증가의 주가 반영", "산업 통계", "KR", o, "^KS11", 20, "rel", ">", f"{nm} 수출이 크게 늘어난 뒤 {sec} 섹터가 앞으로 20거래일 시장을 앞설까?", z["days"][-1], obs=[["최근 3개월 수출액, 전년 대비", "%", g], ["발표 전 20일 시장 대비", "%p", pre]], trig="월 수출 통계가 새로 나왔고 최근 3개월 합계가 1년 전보다 20% 이상 늘어난 때", why="수출이 매출로 이어지면 이익 추정치가 올라갈 수 있습니다.", anti=f"발표 전 20거래일에 이미 시장보다 {pre:+.1f}%p 움직여 기대가 먼저 반영됐을 수 있습니다.", see="다음 달 통계와 기업의 분기 수주잔고", inv="다음 달 통계에서 증가율이 절반 아래로 떨어지면 전제가 약해진 것으로 봄", hold="월 통계 뒤의 주가를 잰 과거 기록을 이제 모으기 시작해 전망을 유보합니다."); new.append(k)
+    return new
 # ---------- 공통 전제 ----------
 SECP = {"반도체": "미국 반도체 투자", "정보기술": "미국 반도체 투자", "AI 전력설비": "구리", "전자부품": "미국 반도체 투자", "자동차": "원달러 환율", "조선": "원달러 환율", "은행": "미국 금리", "보험": "미국 금리", "바이오": "미국 금리", "부동산": "미국 금리", "금융": "미국 금리", "에너지화학": "유가", "에너지": "유가", "운송": "유가", "철강·금속": "구리", "소재": "구리", "화장품": "중국 소비", "엔터": "중국 소비"}
 PIND = {"미국 금리": ("UST10Y", 1), "미국 반도체 투자": ("^SOX", 0), "원달러 환율": ("KRW=X", 0), "달러": ("DX-Y.NYB", 0), "유가": ("CL=F", 0), "구리": ("HG=F", 0), "위험 회피": ("^VIX", 0), "엔달러 환율": ("JPY=X", 0)}
@@ -116,6 +127,18 @@ def premises(W, H):
 def week(W, H, now):
     """최근 7일 정리"""
     a = str(now.date() - D.timedelta(days=7)); L = [h for h in H.values() if h["kind"] != "old"]; return dict(a=a, new=len([h for h in L if h["t0"] > a]), done=[h["id"] for h in L if h["st"] == "done" and h["out"]["day"] > a], flip=[h["id"] for h in L if any(v["state"] in ("down", "void") and v["asof"] > a for v in h["vers"][1:])])
+EVT = [(r"고용|실업", ["미국 금리", "달러"], "강하면 금리 인하 기대가 줄어 금리에 민감한 가설이 약해지고", "약하면 경기 걱정과 인하 기대가 엇갈립니다"), (r"소비자물가|PCE|생산자물가|CPI", ["미국 금리", "달러"], "높으면 실질금리 상승 쪽 설명이 힘을 얻고", "낮으면 할인율 부담이 줄어드는 쪽입니다"), (r"FOMC|연준", ["미국 금리", "달러", "원달러 환율"], "긴축 쪽이면 금리·달러에 기댄 가설을 다시 봐야 하고", "완화 쪽이면 성장주 부담이 줄어듭니다"), (r"한국은행|금통위", ["원달러 환율"], "인상 쪽이면 원화가 강해질 수 있고", "인하 쪽이면 원화 약세 설명이 힘을 얻습니다"), (r"수출입|수출", ["미국 반도체 투자", "원달러 환율"], "반도체 수출이 늘면 실제 수요가 받쳐 준다는 뜻이고", "줄면 주가만 앞서간 것일 수 있습니다"), (r"ISM|제조업|산업생산", ["구리", "유가"], "강하면 산업금속 수요 설명이 힘을 얻고", "약하면 공급 차질로 오른 가격일 수 있습니다")]
+def keys(H, P, now):
+    """이번 주 발표 가운데 진행 중인 가설을 가장 많이 가르는 것 최대 3개. 시장 예상치는 무료 공식 출처가 없어 비워 둔다"""
+    pm = {p["k"]: p["ids"] for p in P}; o = []; a, b = str(now.date()), str(now.date() + D.timedelta(days=9))
+    for h in H.values():
+        for p in h.get("prem") or []:
+            if h["st"] == "open" and h["id"] not in pm.setdefault(p, []): pm[p].append(h["id"])
+    for e in (rd("calendar.json") or {}).get("events", []):
+        if not a <= e["d"] <= b or e.get("level", 0) < 2: continue
+        for rx, ps, hi, lo in EVT:
+            if re.search(rx, e["title"]): ids = list(dict.fromkeys(i for p in ps for i in pm.get(p, []))); o.append(dict(d=e["d"], t=e.get("t", ""), title=e["title"], ids=ids, prem=[p for p in ps if p in pm], hi=hi, lo=lo)); break
+    return sorted(o, key=lambda x: (-len(x["ids"]), x["d"]))[:3]
 # ---------- 관계 탐색과 오늘의 발견 ----------
 def explore(W, meta, now):
     """일주일에 한 번 전체 조합을 탐색한다. 통과한 관계는 그날 이후의 신호부터 가설로 추적한다"""
@@ -140,6 +163,22 @@ def find(en, H, meta, P):
     s = (rd("thesis/links.json") or {}).get("shift") or {}
     for x in (s.get("list") or [])[:6]: o.append(dict(k="link", id=None, shift=1, q=f"{B.josa(x['xn'], '과', '와')} {x['yn']} 섹터의 관계가 왜 평소와 달라졌을까?", nums=[["최근 60일 상관", x["now"], "", (rd("thesis/links.json") or {})["day"]["KR"]], ["평소(중앙값)", x["med"], "", "지난 기간"]], anti="며칠의 큰 변동이 상관을 흔든 것일 수 있고, 상관은 원인을 말해 주지 않습니다.", next=[None, "다음 주 다시 계산할 때도 범위 밖인지"], sec=x["yn"], obj=x["y"], mk="KR", grade=1, day=(rd("thesis/links.json") or {})["day"]["KR"], w=1 + (1 if x["path"] else 0), path=x["path"], why=f"지난 기간의 95% 범위({x['lo']:+.2f}~{x['hi']:+.2f})를 벗어났습니다."))
     return sorted(o, key=lambda x: -x["w"])[:40]
+# ---------- 복사·발송용 브리핑 ----------
+def say(H, F, K, now):
+    """메신저 1분, 노션 3분 글. 내 질문·메모·매매 기록과 증권사에서 받은 수급에서 나온 가설은 넣지 않는다"""
+    R = rd("research.json")
+    if not R: return
+    b = R["brief"]; ses = b.get("ses") if b.get("ses") in ("pre", "close") else "pre" if now.hour < 9 else "close"; nm = dict(pre="장전", close="마감")[ses]; sg = lambda x, u: ("+" if x > 0 else "−" if x < 0 else "") + (f"{abs(x):.0f}" if u == "bp" else f"{abs(x):.2f}") + u; md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"
+    ok = [h for h in H.values() if h["kind"] == "auto" and h["grp"] != "수급"]; own = {h["id"] for h in H.values()} - {h["id"] for h in ok}; day = {m: max((h["t0"] for h in ok if h["mk"] == m), default="") for m in ("KR", "US")}; last = max((h["vers"][-1]["asof"] for h in ok), default=""); ch = [h for h in ok if h["st"] == "open" and len(h["vers"]) > 1 and h["vers"][-1]["asof"] == last and h["vers"][-1]["state"] in ("down", "void", "up")]; en = [h for h in ok if h["st"] == "done" and h["out"]["day"] == last]
+    f = next((x for k in ("market", "against", "link") for x in F if x["k"] == k and x.get("id") not in own), None); num = ", ".join(f"{x['n']} {sg(x['c'], x['u'])}" for x in b["num"][:5]); st = dict(up="근거 강화", down="근거 약화", void="무효화 조건 충족"); rs = dict(yes="확인", no="불일치", na="자료 부족", void="전제 미충족"); nx = K[0] if K else None; base = f"한국 {md(b['kr'])}, 미국 {md(b['us'])} 종가 기준"
+    t = [f"[{nm} {now.month}/{now.day} {now:%H:%M}] {b['main']['t']}", num, "반대 근거: " + b["main"]["anti"]]
+    if f: t.append("오늘의 발견: " + f["q"])
+    t += [f"가설 {st[h['vers'][-1]['state']]}: {h['q']}" for h in ch[:2]] + [f"가설 결과 {rs[h['res']]}: {h['q']}" for h in en[:2]]; t.append("다음 확인: " + (f"{md(nx['d'])} {nx['t']} {nx['title']}" if nx else b["main"]["when"])); t.append(base + ". 규칙에 따른 관찰이며 투자 권유가 아닙니다.")
+    n = [f"# {nm} 브리핑 {now:%Y-%m-%d %H:%M}", f"> {base}", "", f"## {b['main']['t']}", *[f"- {x}" for x in b["main"]["ev"]], f"- 반대 근거: {b['main']['anti']}", f"- 확인할 질문: {b['main']['q']}", "", "## 주요 지표", *[f"- {x['n']} {x['v']:,} ({sg(x['c'], x['u'])}, {md(x['d'])})" for x in b["num"]]]
+    if F: n += ["", "## 오늘의 발견", *[f"- {x['q']}\n  - 반대 근거: {x['anti']}" for x in [y for y in F if y.get("id") not in own][:3]]]
+    if ch or en: n += ["", "## 가설의 변화", *[f"- {st[h['vers'][-1]['state']]}: {h['q']} {h['vers'][-1].get('chg', '')}" for h in ch[:5]], *[f"- 결과 {rs[h['res']]}: {h['q']}" for h in en[:5]]]
+    n += ["", "## 다음 확인", *([f"- {md(k['d'])} {k['t']} {k['title']}: {k['hi']}, {k['lo']}" for k in K] or [f"- {b['main']['when']}"]), "", "규칙에 따른 관찰 기록이며 투자 권유가 아닙니다."]
+    put(DIR / "brief.json", dict(at=int(now.timestamp()), ses=ses, day=str(now.date()), kr=b["kr"], us=b["us"], tg="\n".join(t), nt="\n".join(n)))
 # ---------- 실행 ----------
 def go(store, now=None, hy=None, flow=None, W=None, live=None, marks=None, cfg=None):
     for k, (a, b) in dict(min_ind=(5, 50), min_side=(.5, .9), cover=(.5, 1), drop=(3, 40)).items():      # 설정에서 바꾼 값은 앞으로 등록할 가설에만 적용된다
@@ -157,7 +196,7 @@ def go(store, now=None, hy=None, flow=None, W=None, live=None, marks=None, cfg=N
         en.step(h)
     new, again, miss = en.scan(H, seen)
     if "KR" in last: new += deals(en, H, last["KR"]) + news(en, H, meta, last["KR"])
-    new += gurus(en, H, meta)
+    new += gurus(en, H, meta) + trade(en, H, meta)
     done = [k for k, h in H.items() if h["st"] == "done" and before.get(k) == "open"]; chg = [k for k, h in H.items() if h["st"] == "open" and k in vn and len(h["vers"]) > vn[k]]
     log = meta.setdefault("runs", []); nm = {x[0] + x[1] + x[2] for r in log for x in r.get("miss", [])}; miss = [x for x in miss if x[0] + x[1] + x[2] not in nm]; meta["seen"] = last; meta["at"] = int(now.timestamp())
     if new or done or chg or miss or seen != last: log.append(dict(at=int(now.timestamp()), d=last, new=new, chg=chg, done=done, miss=miss)); del log[:-60]
@@ -174,5 +213,5 @@ def export(store, en, H, meta):
         if h["st"] == "open" or not f.exists() or h["out"]["day"] >= str(en.now.date() - D.timedelta(days=100)): put(f, en.detail(h))
     rs = {r["id"]: r["stat"] for r in rp["rules"]}; C = lambda r: dict(id=r.id, ver=r.ver, name=r.name, grp=r.grp, mk=r.mk, h=r.h, trig=r.trig, inv=r.inv, note=r.note, op=r.op, stat=rs.get(r.id))
     old = [[x["start"], x.get("end"), x["title"], x["status"], x.get("now"), bool(x.get("replay")), bool(x["bench"])] for x in (rd("hypotheses.json") or {}).get("trials", []) if x["status"] != "open"]
-    rows = [row(h) for h in H.values()] + store.past(); put(DIR / "index.json", dict(at=int(en.now.timestamp()), day={m: W.m[m]["days"][-1] for m in W.m}, cfg=rules.CFG, rules=[C(r) for r in en.rules], list=sorted(rows, key=lambda x: (x["t0"], x["made"]), reverse=True), runs=meta.get("runs", [])[-20:], old=old, prem=(P := premises(W, H)), week=week(W, H, en.now), find=find(en, H, meta, P), links=meta.get("links", []), base=en.bases()))
+    rows = [row(h) for h in H.values()] + store.past(); put(DIR / "index.json", dict(at=int(en.now.timestamp()), day={m: W.m[m]["days"][-1] for m in W.m}, cfg=rules.CFG, rules=[C(r) for r in en.rules], list=sorted(rows, key=lambda x: (x["t0"], x["made"]), reverse=True), runs=meta.get("runs", [])[-20:], old=old, prem=(P := premises(W, H)), week=week(W, H, en.now), find=(F := find(en, H, meta, P)), key=(K := keys(H, P, en.now)), cases=cases.build(rd("extra.json", {}), W.S, rd("scan/latest-KR.json")), links=meta.get("links", []), base=en.bases())); say(H, F, K, en.now)
 if __name__ == "__main__": go(JsonStore())

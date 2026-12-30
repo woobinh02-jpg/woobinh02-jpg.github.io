@@ -1,7 +1,7 @@
 """통합 시황 자료 → research.json, brief/<날짜>-<회차>.json. 새로 받는 자료는 없고, 이미 수집한 것만 읽어 계산한다."""
 import paths
 import datetime as D, json, os, re, time
-import brief as B, focus as FO, issues as IS, vol as VO
+import brief as B, focus as FO, issues as IS, topics as TP, vol as VO
 OUT = paths.OUT; KST = D.timezone(D.timedelta(hours=9)); code = lambda i: i.replace(".KS", "").replace(".KQ", "").replace(".", "-").lower()
 def load(f, d=None):
     try: return json.loads((OUT / f).read_text(encoding="utf-8"))
@@ -34,5 +34,6 @@ def main(now=None):
     # 마감 회차는 그날 한국 종가가 들어온 뒤에만, 장전 회차는 정해진 시각 뒤 첫 실행에서 한 번 저장한다
     ready = ses == "pre" and B.trading(now.date()) or ses == "close" and "KR" in Z and Z["KR"]["d"] == today and Z["KR"].get("prov") != "live" and now.hour * 100 + now.minute >= close; key = f"{today}-{ses}"; cur = B.compose(ses or "close", now, Z, V, F, S, I, ev)
     if ready and not any(a["k"] == key for a in arch): put(OUT / f"brief/{key}.json", cur | dict(kind="saved")); arch = [*arch, dict(k=key, at=cur["at"], ses=ses, day=today, t=cur["main"]["t"])]; put(OUT / "brief/index.json", arch); print("저장한 회차", key)
+    TP.run(I, now, row)
     put(OUT / "research.json", dict(at=int(now.timestamp()), px=dict((m, Z[m]["at"]) for m in Z), brief=cur, last=arch[-6:], prev=prev, times=[pre, close], vol=V, focus=F, issues=I)); print("시황", cur["main"]["t"], "| 뉴스", len(news), "→ 사건", sum(x["id"][0] == "n" for x in I), "공시 사건", sum(x["id"][0] == "d" for x in I), "| 우선 지표", len(F["items"]))
 if __name__ == "__main__": main()

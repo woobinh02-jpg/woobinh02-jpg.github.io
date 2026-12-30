@@ -8,7 +8,8 @@ JOBS = {
  "series": ("시세·지표", ["pipeline/collect.py"], 900, None, 2), "scan": ("전체 종목 시세와 주도주 계산", ["pipeline", "scan.run"], 3600, None, 1),
  "news": ("뉴스", ["pipeline/news.py"], 600, None, 1), "calendar": ("일정", ["pipeline/calendar_kst.py"], 300, None, 1), "econ": ("경제지표", ["pipeline/econ.py"], 900, None, 1),
  "listed": ("상장사 목록", ["pipeline/listed.py"], 3600, "dart", 1), "filings": ("공시", ["pipeline/dart_all.py", "filings"], 1200, "dart", 2), "dart": ("관심 기업 상세 공시·실적", ["pipeline/dart.py"], 900, "dart", 1),
- "fin": ("분기 실적", ["pipeline/dart_all.py", "fin"], 5400, "dart", 1), "shares": ("주식 수", ["pipeline", "scan.shares"], 3600, "dart", 1), "thesis": ("자동 가설", ["-m", "desk.thesis"], 1200, None, 1),
+ "fin": ("분기 실적", ["pipeline/dart_all.py", "fin"], 5400, "dart", 1), "shares": ("주식 수", ["pipeline", "scan.shares"], 3600, "dart", 1), "extra": ("산업·자금·위험 자료", ["pipeline/extra.py"], 1200, None, 0), "telegram": ("텔레그램 받기·보내기", ["-m", "desk.telegram"], 300, "tg", 0),
+ "thesis": ("자동 가설", ["-m", "desk.thesis"], 1200, None, 1),
  "deals": ("공급계약 공시 원문", ["pipeline/deals.py"], 900, "dart", 1), "funds": ("구루별 재무 지표", ["pipeline/funds.py"], 5400, None, 1), "f13": ("미국 기관 보유 공시(13F)", ["pipeline/f13.py"], 1800, None, 1), "research": ("통합 시황", ["pipeline/research.py"], 600, None, 1),
  "flow": ("종목별 수급", ["-m", "desk.flows", "all"], 10800, "kiwoom", 1), "flowwatch": ("관심종목 수급", ["-m", "desk.flows", "watch"], 1800, "kiwoom", 0), "backup": ("자동 백업", ["-m", "desk.backup", "auto"], 3600, "backup", 0)}
 class Busy(Exception): pass
@@ -40,10 +41,10 @@ def stat(name, **k):
             except PermissionError: time.sleep(.05 * (i + 1))      # 화면이 읽는 순간과 겹친 경우
     return old
 def secrets():
-    v = vault.open_vault(); return {k: x for k in ("DART_API_KEY", "ECOS_API_KEY", "FRED_API_KEY") if (x := v.get("Api/" + k))}
+    v = vault.open_vault(); return {k: x for k in ("DART_API_KEY", "ECOS_API_KEY", "FRED_API_KEY", "DATA_GO_KR_SERVICE_KEY", "KOSIS_API_KEY", "EIA_API_KEY") if (x := v.get("Api/" + k))}
 def env(name):
-    e = {k: v for k, v in os.environ.items() if not re.search(r"(DART|ECOS|FRED)_API_KEY$", k)} | dict(TD_OUT=str(place.OUT), TD_CACHE=str(place.CACHE), TD_STATE=str(place.STATE), THESIS_HOME=str(place.HOME), PYTHONUTF8="1", PYTHONUNBUFFERED="1", TD_FIN_BUDGET="2400", TD_FUND_S="1800", TD_BRIEF=place.machine().get("brief") or "07:10,17:10")
-    if JOBS[name][3] == "dart" or name in ("econ", "series", "funds"): e |= secrets()
+    e = {k: v for k, v in os.environ.items() if not re.search(r"(DART|ECOS|FRED|KOSIS|EIA)_API_KEY$|SERVICE_KEY$", k)} | dict(TD_OUT=str(place.OUT), TD_CACHE=str(place.CACHE), TD_STATE=str(place.STATE), THESIS_HOME=str(place.HOME), PYTHONUTF8="1", PYTHONUNBUFFERED="1", TD_FIN_BUDGET="2400", TD_FUND_S="1800", TD_BRIEF=place.machine().get("brief") or "07:10,17:10")
+    if JOBS[name][3] == "dart" or name in ("econ", "series", "funds", "extra"): e |= secrets()
     return e
 def seed():
     """처음 실행: 프로그램에 든 날짜별 공식 기록·상장사 목록을 내 자료 폴더로 옮긴다. 이미 있는 파일은 건드리지 않는다"""
@@ -59,7 +60,7 @@ def run(name, trig="수동"):
     if need and not have[need]: stat(name, st="key", msg="키 등록 필요" if need != "backup" else "복구 암호를 먼저 정하세요", at=int(time.time())); return "key"
     try:
         with Lock(name):
-            full = [place.python(True), "-m", cmd[1]] if cmd[0] == "pipeline" else [place.python(True), *cmd] if cmd[0] == "-m" else [place.python(True), str(place.APP / cmd[0]), *cmd[1:]]; cwd = P if cmd[0].startswith("pipeline") else place.APP; hide = list(secrets().values()) if need == "dart" or name in ("econ", "funds") else []; log = place.LOGS / f"{name}.log"; t0 = int(time.time())
+            full = [place.python(True), "-m", cmd[1]] if cmd[0] == "pipeline" else [place.python(True), *cmd] if cmd[0] == "-m" else [place.python(True), str(place.APP / cmd[0]), *cmd[1:]]; cwd = P if cmd[0].startswith("pipeline") else place.APP; hide = list(secrets().values()) if need == "dart" or name in ("econ", "funds", "extra") else []; log = place.LOGS / f"{name}.log"; t0 = int(time.time())
             with db.use() as c: rid = c.execute("insert into runs(job,trig,start,st) values(?,?,?,'run')", (name, trig, t0)).lastrowid
             stat(name, st="run", start=t0, pid=os.getpid(), prog=None, line="", trig=trig, msg="", at=t0, hist=[]); code, line = 1, ""
             for k in range(tries + 1):
@@ -107,7 +108,10 @@ def due(t, force=False):
     for n in ("funds", "f13"):
         if day(ok(n)) != today or a[n].get("st") == "part" and T - ok(n) >= 1500: out.append(n)
     if "filings" in out: out.append("deals")
+    if force or not fresh("extra", 360): out.append("extra")
     if out: out += ["research", "thesis"]
+    tg = db.meta("tg") or {}
+    if tg.get("recv") or tg.get("send"): out.append("telegram")
     s = db.meta("fstate") or {}; mark = lambda h, mi: t.replace(hour=h, minute=mi, second=0, microsecond=0).timestamp(); f = ok("flow"); part = a["flow"].get("st") in ("part", "cut", "fail")
     slot = max([x for x in ([mark(17, 10), mark(18, 40)] if wk else []) if x <= T] + [mark(8, 0) if m >= 800 else 0])      # 17:10 1차, 18:40 재확인, 아침에 전날 값 재확인
     if f < slot or part and T - max(ok("flow"), a["flow"].get("stop") or 0) >= 1500 and a["flow"].get("st") != "act": out.append("flow")
@@ -122,10 +126,10 @@ def cycle(names, trig):
             if n in names:
                 try: res[n] = run(n, trig)
                 except Exception as e: res[n] = "fail"; stat(n, st="fail", msg=type(e).__name__, stop=int(time.time()))
-    lanes = (["listed", "series", "scan", "research", "thesis"], ["calendar", "news", "econ"], ["filings", "deals", "dart", "fin", "shares"], ["f13", "funds"], ["flow", "flowwatch"])
+    lanes = (["listed", "series", "scan", "research", "thesis"], ["calendar", "news", "econ", "extra"], ["filings", "deals", "dart", "fin", "shares"], ["f13", "funds"], ["flow", "flowwatch"])
     if "scan" in names and not (place.OUT / "scan/latest-KR.json").exists(): seq(["listed", "series", "scan", "thesis"]); names = [n for n in names if n not in lanes[0]]      # 처음에는 화면에 필요한 것부터
     with F.ThreadPoolExecutor(5) as ex: list(ex.map(seq, lanes))
-    seq(["research", "thesis"])                                          # 느린 작업(공시 원문·재무·수급)까지 끝난 뒤 한 번 더 반영한다
+    seq(["research", "thesis", "telegram"])                                          # 느린 작업(공시 원문·재무·수급)까지 끝난 뒤 한 번 더 반영한다
     seq(["backup"])                                            # 다른 작업이 실패해도 메모와 매매 기록은 백업한다
     return res
 def main():

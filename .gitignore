@@ -6,6 +6,8 @@ web/data/scan/*
 web/data/dart_all.json
 web/data/dart_fin.json
 web/data/research.json
+web/data/extra.json
+web/data/topics.json
 web/data/deals.json
 web/data/f13.json
 web/data/fund-*.json

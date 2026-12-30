@@ -67,4 +67,8 @@ def load(cache, out, ctx=None):
         d, v = x["d"], x["v"]
         if x.get("live") and d and d[-1] == x["live"]: d, v = d[:-1], v[:-1]
         S.append({**x, "d": d, "v": v})
+    try: X = json.loads((out / "extra.json").read_text(encoding="utf-8"))["series"]
+    except (OSError, ValueError, KeyError): X = []
+    for x in X:                                                   # 이틀 뒤에 나오는 지수라, 값마다 두 영업일 뒤 날짜를 붙여 미리 안 것으로 만들지 않는다
+        if x["id"].startswith("ofr:") and len(x["d"]) > 30: S.append(dict(id=x["id"], name=x["name"], region="US", grp="risk", d=x["d"][2:], v=x["v"][:-2]))
     return World(M, S, ctx), live

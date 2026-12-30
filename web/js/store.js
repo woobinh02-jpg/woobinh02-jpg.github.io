@@ -1,6 +1,6 @@
 /* 개인 기록. 공개 사이트에서는 이 브라우저의 localStorage 에만, 개인용에서는 내 PC 의 SQLite 에 저장한다(local.js 가 연결). 밖으로 보내지 않는다 */
 export const KEY='td.v1',PREV='td.prev';
-export const blank=()=>({v:1,groups:[{id:'g1',name:'관심',items:[],log:[]}],bench:{KR:'^KS11',US:'^GSPC'},benchFor:{},tape:['^KS11','^KQ11','^GSPC','^IXIC','^SOX','^VIX','KRW=X','UST10Y','CL=F'],widgets:null,weights:{},cut:{},topN:30,screens:[],compares:[],alerts:[],seen:{},notes:[],months:{},mats:{},trades:[],hy:[],hyst:{},iss:null,fw:null,guru:null,wses:null,cols:null,side:'open',wcols:null,view:{},trash:[],ui:{}});
+export const blank=()=>({v:1,groups:[{id:'g1',name:'관심',items:[],log:[]}],bench:{KR:'^KS11',US:'^GSPC'},benchFor:{},tape:['^KS11','^KQ11','^GSPC','^IXIC','^SOX','^VIX','KRW=X','UST10Y','CL=F'],widgets:null,weights:{},cut:{},topN:30,screens:[],compares:[],alerts:[],seen:{},notes:[],months:{},mats:{},trades:[],hy:[],hyst:{},lib:[],chans:[],fh:{},hycfg:{},iss:null,fw:null,guru:null,wses:null,cols:null,side:'open',wcols:null,view:{},trash:[],ui:{}});
 let db=null;const subs=[];const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3);
 export const newId=uid;
 const ls={get:k=>{try{return globalThis.localStorage?.getItem(k)??null}catch{return null}},set:(k,v)=>{try{globalThis.localStorage.setItem(k,v);return true}catch{return false}}};
@@ -62,11 +62,11 @@ export function validate(text){
 /* 합치기: 지금 기록을 우선하고, 없는 것만 더한다. 충돌은 목록으로 돌려준다 */
 export function merge(cur,inc){const o=structuredClone(cur),conflicts=[];
   for(const g of inc.groups){const h=o.groups.find(x=>x.id===g.id||x.name===g.name);if(!h){o.groups.push(g);continue}for(const i of g.items){const e=h.items.find(x=>x.id===i.id);if(!e){h.items.push(i);h.log.push(...g.log.filter(l=>l.id===i.id))}else if(e.memo!==i.memo||e.px!==i.px)conflicts.push(`${g.name}: ${i.name}`)}}
-  for(const k of ['notes','trades','alerts','screens','compares','hy'])for(const x of inc[k]||[]){const e=(o[k]??=[]).find(y=>y.id===x.id);if(!e)o[k].push(x);else if(JSON.stringify(e)!==JSON.stringify(x))conflicts.push(`${{notes:'가설',trades:'매매',alerts:'알림',screens:'조건',compares:'비교 설정',hy:'검증 질문'}[k]}: ${x.title??x.name??x.id}`)}
+  for(const k of ['notes','trades','alerts','screens','compares','hy','lib','chans'])for(const x of inc[k]||[]){const e=(o[k]??=[]).find(y=>y.id===x.id);if(!e)o[k].push(x);else if(JSON.stringify(e)!==JSON.stringify(x))conflicts.push(`${{notes:'가설',trades:'매매',alerts:'알림',screens:'조건',compares:'비교 설정',hy:'검증 질문'}[k]}: ${x.title??x.name??x.id}`)}
   for(const k of ['months','mats'])for(const m in inc[k]||{})if(!(m in o[k]))o[k][m]=inc[k][m];else if(JSON.stringify(o[k][m])!==JSON.stringify(inc[k][m]))conflicts.push('메모: '+m);
   return {data:o,conflicts}}
 /* 항목별 개수: 가져오기 전후 대조에 쓴다 */
-export const tally=d=>({'관심그룹':d.groups.length,'관심항목':d.groups.reduce((a,g)=>a+g.items.length,0),'메모(그룹·종목)':d.groups.reduce((a,g)=>a+(g.memo?1:0)+g.items.filter(i=>i.memo).length,0),'가설':d.notes.length,'검증 질문':(d.hy??[]).length,'매매 기록':d.trades.length,'체결':d.trades.reduce((a,t)=>a+t.fills.length,0),'월별 메모':Object.keys(d.months||{}).length,'재료':Object.values(d.mats||{}).reduce((a,v)=>a+(v.length||0),0),'알림 조건':d.alerts.length,'저장한 조건':d.screens.length,'비교 설정':d.compares.length,'상단 지표':d.tape.length,'내 산식 변경':Object.keys(d.weights||{}).length});
+export const tally=d=>({'관심그룹':d.groups.length,'관심항목':d.groups.reduce((a,g)=>a+g.items.length,0),'메모(그룹·종목)':d.groups.reduce((a,g)=>a+(g.memo?1:0)+g.items.filter(i=>i.memo).length,0),'가설':d.notes.length,'검증 질문':(d.hy??[]).length,'자료함':(d.lib??[]).length,'매매 기록':d.trades.length,'체결':d.trades.reduce((a,t)=>a+t.fills.length,0),'월별 메모':Object.keys(d.months||{}).length,'재료':Object.values(d.mats||{}).reduce((a,v)=>a+(v.length||0),0),'알림 조건':d.alerts.length,'저장한 조건':d.screens.length,'비교 설정':d.compares.length,'상단 지표':d.tape.length,'내 산식 변경':Object.keys(d.weights||{}).length});
 let prev=null;export function restore(data){const o=JSON.stringify(store());if(back)prev=o;else ls.set(PREV,o);db=data;applyPrefs(data.ui);return save('가져오기')}
 export function undo(){if(back){if(!prev)return false;const c=JSON.stringify(store());db=JSON.parse(prev);prev=c;return save('되돌리기')}const p=ls.get(PREV);if(!p)return false;const cur=JSON.stringify(store());db=JSON.parse(p);ls.set(PREV,cur);return save()}
 export const hasPrev=()=>back?!!prev:!!ls.get(PREV);

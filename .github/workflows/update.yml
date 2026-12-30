@@ -49,6 +49,7 @@ jobs:
         run: |
           python pipeline/funds.py || true
           python pipeline/f13.py || true
+          python pipeline/extra.py || true
           python pipeline/research.py
           cd pipeline && python -m thesis.run
         continue-on-error: true

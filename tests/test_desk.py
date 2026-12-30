@@ -78,6 +78,51 @@ class Store(Base):
             jobs.stat("flow", ok=int(at("2026-12-30T18:50:00").timestamp())); s.assertNotIn("flow", jobs.due(at("2026-12-30T20:10:00"))); s.assertIn("flow", jobs.due(at("2026-12-31T09:00:00")))      # 다음 날 켰을 때 보충
             [jobs.stat(x, ok=int(at("2026-12-30T10:00:00").timestamp()), st="ok") for x in jobs.JOBS]; s.assertNotIn("scan", jobs.due(at("2026-12-30T10:10:00"))); s.assertIn("scan", jobs.due(at("2026-12-30T10:40:00"))); b = int(at("2026-12-30T10:10:00").timestamp()); jobs.stat("scan", start=b, ok=b + 480); s.assertIn("scan", jobs.due(at("2026-12-30T10:40:00"))); s.assertNotIn("scan", jobs.due(at("2026-12-30T10:30:00"))); jobs.stat("scan", st="part"); s.assertIn("scan", jobs.due(at("2026-12-30T10:20:00")))
         finally: jobs.time.time = real
+class FakeTg:
+    """텔레그램 응답을 흉내 낸 시험 서버(이 PC 안에서만)"""
+    def __init__(s):
+        import http.server, threading
+        s.up, s.log, s.hook, s.mode = [], [], "", ""; me = s
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(q, *a): pass
+            def do_POST(q):
+                b = json.loads(q.rfile.read(int(q.headers["Content-Length"])) or b"{}"); m = q.path.rsplit("/", 1)[1]; me.log.append((m, b))
+                if me.mode == "drop" and m == "sendMessage": q.close_connection = True; return
+                if me.mode == "deny": q.send_response(401); q.end_headers(); q.wfile.write(b'{"ok":false,"description":"Unauthorized"}'); return
+                r = dict(getMe=dict(username="mybot"), getWebhookInfo=dict(url=me.hook), getUpdates=[u for u in me.up if u["update_id"] >= b.get("offset", 0)]).get(m, True); d = json.dumps(dict(ok=True, result=r)).encode(); q.send_response(200); q.send_header("Content-Length", str(len(d))); q.end_headers(); q.wfile.write(d)
+        s.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=s.srv.serve_forever, daemon=True).start(); s.n = 100
+    def say(s, text, uid=7, chat=7, typ="private", **k): s.n += 1; s.up.append(dict(update_id=s.n, message=dict(message_id=s.n, chat=dict(id=chat, type=typ), text=text, **{"from": dict(id=uid, is_bot=False, first_name="우빈")}, **k)))
+    def sent(s): return [b for m, b in s.log if m == "sendMessage"]
+class Telegram(Base):
+    def setUp(s):
+        super().setUp(); from desk import telegram as TG; s.t = TG; s.g = FakeTg(); s.h, TG.HOST = TG.HOST, f"http://127.0.0.1:{s.g.srv.server_address[1]}"; os.environ["THESIS_SECRET_TELEGRAM_TOKEN"] = "123456789:" + "T" * 35
+    def tearDown(s): s.t.HOST = s.h; s.g.srv.shutdown(); s.g.srv.server_close(); os.environ.pop("THESIS_SECRET_TELEGRAM_TOKEN"); os.environ["THESIS_NOW"] = "2026-12-30T17:10:00"; super().tearDown()
+    def lib(s): return (db.personal()["data"] or {}).get("lib", [])
+    def link(s): c = s.t.pair()["code"]; s.g.say("/start " + c); quiet(s.t.tick); s.t.confirm(True); s.t.conf(recv=True, reply=True)
+    def brief(s, ses="close", at="2026-12-30T17:20:00"): import datetime as D; place.write(place.OUT / "thesis/brief.json", json.dumps(dict(at=int(D.datetime.fromisoformat(at + "+09:00").timestamp()), ses=ses, day=at[:10], kr="2026-12-30", us="2026-12-29", tg="요약 글", nt="# 긴 글"))) if (place.OUT / "thesis").mkdir(exist_ok=True) is None else 0
+    def test_off_by_default(s): s.g.say("https://a.com/x"); quiet(s.t.tick); s.assertEqual(s.g.log, []); s.assertEqual(s.lib(), [])
+    def test_pairing_needs_code_and_confirm(s):
+        s.t.conf(recv=True); s.g.say("안녕"); quiet(s.t.tick); s.assertIsNone(s.t.conf()["wait"]); c = s.t.pair()["code"]; s.g.say("00000000" if c != "00000000" else "11111111", uid=9, chat=9); s.g.say(c); quiet(s.t.tick); w = s.t.conf(); s.assertEqual((w["wait"]["uid"], w["uid"]), (7, None)); s.assertEqual(s.g.sent(), []); s.assertNotIn("uid", json.dumps(s.t.view()["wait"])); s.t.confirm(True); s.assertEqual(s.t.conf()["chat"], 7)
+    def test_only_me(s):
+        s.link(); s.g.say("https://a.com/1 #반도체", uid=9, chat=9); s.g.say("https://a.com/2", uid=7, chat=-5, typ="group"); s.g.say("https://a.com/3", uid=9, chat=7); quiet(s.t.tick); s.assertEqual(s.lib(), []); s.assertEqual(s.g.sent(), [])
+    def test_save_dedupe_restart(s):
+        s.link(); s.g.say("https://www.yna.co.kr/view/A1?utm_source=t#top #전력기기 #변압기 미국 수출 증가가 마진으로 이어질까?"); s.g.say("https://www.yna.co.kr/view/A1 #구리"); quiet(s.t.tick); L = s.lib(); s.assertEqual(len(L), 1); s.assertEqual((L[0]["u"], L[0]["tags"], L[0]["q"], L[0]["st"]), ("https://www.yna.co.kr/view/A1", ["전력기기", "변압기", "구리"], "미국 수출 증가가 마진으로 이어질까?", "원문 확인 대기")); quiet(s.t.tick); s.assertEqual(len(s.lib()), 1); db.meta("tg", s.t.conf() | dict(off=0)); quiet(s.t.tick); s.assertEqual(len(s.lib()), 1)      # 같은 업데이트가 다시 와도 한 건
+        s.g.up.append(dict(update_id=999, callback_query=dict(id="q", data=f"t:{L[0]['id']}:방산", message=dict(chat=dict(id=7)), **{"from": dict(id=7)}))); quiet(s.t.tick); s.assertIn("방산", s.lib()[0]["tags"])
+    def test_refuses(s):
+        s.link(); n = len(s.g.sent())
+        for x, k in (("https://t.me/+AbCdEf", {}), ("https://t.me/joinchat/xx", {}), ("https://t.me/c/123/4", {}), ("https://a.com/?access_token=zz", {}), ("http://127.0.0.1:47821/x", {}), ("http://192.168.0.1/x", {}), ("https://a.com/ok", dict(forward_origin=dict(type="channel"))), ("https://a.com/ok2", dict(has_protected_content=True))): s.g.say(x, **k)
+        quiet(s.t.tick); s.assertEqual(s.lib(), []); s.assertEqual(len(s.g.sent()) - n, 8); s.g.say("https://t.me/s/channel_a/55"); quiet(s.t.tick); s.assertEqual(s.lib()[0]["u"], "https://t.me/channel_a/55")
+    def test_webhook_conflict(s):
+        s.g.hook = "https://other"
+        with s.assertRaisesRegex(s.t.Fail, "webhook"): s.t.pair()
+        s.assertFalse([m for m, _ in s.g.log if "ebhook" in m and m != "getWebhookInfo"])
+    def test_brief_once(s):
+        s.link(); s.brief(); os.environ["THESIS_NOW"] = "2026-12-30T17:21:00"; quiet(s.t.tick); s.assertEqual(s.g.sent(), []); s.t.conf(send=True); quiet(s.t.tick); quiet(s.t.tick); s.assertEqual([x["text"] for x in s.g.sent()], ["요약 글"]); s.assertEqual({x["chat_id"] for x in s.g.sent()}, {7})
+    def test_brief_unsure_and_missed(s):
+        s.link(); s.t.conf(send=True); s.brief(); os.environ["THESIS_NOW"] = "2026-12-30T17:21:00"; s.g.mode = "drop"; quiet(s.t.tick); s.assertEqual(s.t.conf()["sent"]["2026-12-30-close"], "unsure"); s.g.mode = ""; n = len(s.g.sent()); quiet(s.t.tick); s.assertEqual(len(s.g.sent()), n)
+        s.brief("pre", "2026-12-30T11:00:00"); os.environ["THESIS_NOW"] = "2026-12-30T11:01:00"; quiet(s.t.tick); s.assertEqual(s.t.conf()["sent"]["2026-12-30-pre"], "missed"); s.assertEqual(len(s.g.sent()), n)
+    def test_stop_unlink_and_no_token_leak(s):
+        s.link(); s.t.conf(send=True); s.g.say("/stop"); quiet(s.t.tick); s.assertFalse(s.t.conf()["send"]); s.g.mode = "deny"; _, o = quiet(s.t.tick); s.assertNotIn("T" * 35, o + json.dumps(s.t.view(), ensure_ascii=False)); s.assertIn("거절", s.t.conf()["err"]); s.t.unlink(); s.assertIsNone(s.t.conf()["chat"])
 class Thesis(Base):
     """가설 기록: SQLite 왕복, 판(전망) 불변, 두 번 실행, 구조 변경 전 원본, 백업과 복원"""
     def world(s):
