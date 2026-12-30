@@ -95,8 +95,11 @@ class Kiwoom:
                     c = bare(r.get("stk_cd")); o = out.setdefault(c, {}); o |= {f"{z}_{k}": num(r.get(f)) for k, f in F59.items() if f in r}; v = num(r.get("cur_prc")); o["close"] = abs(v) if v is not None else None; o["vol"] = num(r.get("trde_qty"))
         return {c: o for c, o in out.items() if "a_frg" in o and "q_frg" in o}
     def prog(s, code, day):
-        out = {}
-        for r in s._post("ka90013", dict(amt_qty_tp="1", stk_cd=code, date=day)).get("stk_daly_prm_trde_trnsn") or []:
+        out, cont, L = {}, None, []
+        for _ in range(4):                                       # 한 번에 20거래일쯤 온다. 60일 합계를 낼 만큼만 이어 받는다
+            L += s._post("ka90013", dict(amt_qty_tp="1", stk_cd=code, date=day), cont=cont).get("stk_daly_prm_trde_trnsn") or []; cont = s.next
+            if not cont or len(L) >= 65: break
+        for r in L:
             if re.fullmatch(r"\d{8}", str(r.get("dt", ""))) and str(r.get("stex_tp", "KRX")).strip() in ("KRX", "통합", ""): out[r["dt"]] = (num(r.get("prm_netprps_amt")), num(r.get("prm_netprps_qty")))
         return out
     def sectors(s, mk, day):

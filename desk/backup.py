@@ -141,6 +141,7 @@ def _jobs():
     return {n: stat(n) for n in JOBS}
 def listing(dst=None):
     dst = pathlib.Path(dst or place.machine()["backup"]); o = []
+    if dst == place.HOME / "backup" and not dst.exists(): return o      # 아직 첫 백업 전
     try:
         for f in sorted(dst.iterdir(), reverse=True):
             if m := NAME.fullmatch(f.name): o.append(dict(name=f.name, day=m[1], t=m[2], why=m[3], size=f.stat().st_size))

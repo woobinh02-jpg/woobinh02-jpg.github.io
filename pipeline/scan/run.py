@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from . import source as S, stage as ST, shares as SH
 from .build import Market, load, HZ, TOP, f1
 from .score import MODEL, CORE, MIN_VAL, MIN_COVER, VERSION
-warnings.filterwarnings("ignore"); OUT = S.OUT / "scan"; KEEP = S.CACHE / "out"; RECON = 120
+warnings.filterwarnings("ignore"); OUT = S.OUT / "scan"; KEEP = S.CACHE / "out"; RECON = 120; PAUSE = 30
 def put(p, o): p.parent.mkdir(parents=True, exist_ok=True); t = p.with_name(p.name + ".tmp"); t.write_text(json.dumps(o, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8"); S.paths.swap(t, p)
 code = lambda i: i.replace(".KS", "").replace(".KQ", "").replace(".", "-").lower()
 COLS = ["id", "rk", "sc", "g", "k", "cv", "c", "r1", "r5", "r20", "val", "vr", "vk", "mx20", "sx20", "st", "sn", "bo", "fresh", "role"]
@@ -20,6 +20,10 @@ def collect(mk, rows):
     if not live:                                             # 마지막 거래일이 빠진 종목만 다시 받는다(2시간 반에 한 번)
         late = [i for i in ids if px[i] and last not in px[i]["b"] and old(i) > 9000]
         if late: bad += S.update(late); px |= {i: S.read(i) for i in late}
+    left = [i for i in ids if not px[i] and not S.missing(i)]
+    if left:                                                 # 한꺼번에 받다가 막힌 종목은 잠시 쉬고 천천히 다시 받는다
+        time.sleep(PAUSE); again = S.update(left, workers=2); bad = [x for x in bad if x[0] not in left] + again; px |= {i: S.read(i) for i in left}
+    if not px[S.BENCH[mk]]: raise RuntimeError(f"기준 지수 {S.BENCH[mk]} 시세를 받지 못했습니다")
     prov = None
     if has(last) < .5:                                       # 확정 일봉이 아직 없으면 잠정 봉을 덧붙인다(저장소에는 넣지 않음)
         m = json.loads(S.http(f"https://query1.finance.yahoo.com/v8/finance/chart/{S.P.quote(S.BENCH[mk])}?range=1d&interval=1d"))["chart"]["result"][0]["meta"]; b = px[S.BENCH[mk]]["b"]; p = m["regularMarketPrice"]; keep = S.CACHE / f"prov-{mk}.json"; old = json.loads(keep.read_text(encoding="utf-8")) if keep.exists() else {}; new = old["b"] if not live and old.get("d") == last and not old["live"] else {}
@@ -91,5 +95,6 @@ def main():
         except Exception as e:
             err += 1; print(mk, "실패, 직전 결과 유지:", type(e).__name__, e)
             if "-v" in sys.argv: raise
+    if err and S.paths.LOCAL: raise SystemExit(3)             # 개인용 화면에 '이어 받을 것 있음'으로 보이게 한다
     if err == 2 and not KEEP.exists(): raise SystemExit("두 시장 모두 실패")
 if __name__ == "__main__": main()
