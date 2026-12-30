@@ -4,7 +4,7 @@ import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().par
 import paths
 import datetime as D, json, re, time
 import numpy as np
-import brief as B, cases
+import brief as B, cases, picks as PK
 from thesis import engine as E, links, rules, world
 OUT = paths.OUT; KST = E.KST; DIR = OUT / "thesis"; KEEP = 45
 def rd(f, d=None):
@@ -89,7 +89,10 @@ def users(en, H, hy):
             if H[k].get("mine") != u.get("view") and H[k]["st"] == "open" and len(H[k]["log"]) == 0: H[k]["mine"] = u.get("view")
             continue
         if mk not in en.W.m: continue
-        z = en.W.m[mk]; t0 = u.get("pxd") or u["d"]; t0 = max((d for d in z["days"] if d <= t0), default=None)
+        z = en.W.m[mk]; t0 = u.get("pxd") or u["d"]; t0 = max((d for d in z["days"] if d <= t0), default=None); at = u.get("at")
+        if t != "man" and t0 and at and at >= E.deadline(mk, t0).timestamp():      # 장이 열린 뒤에 쓴 질문은 이미 본 움직임을 성과로 세지 않도록 그다음 종가부터 잰다
+            t0 = next((d for d in z["days"] if d > t0 and at < E.deadline(mk, d).timestamp()), None)
+            if not t0: continue
         if t != "man" and (not t0 or not ob or not np.isfinite(en.W.px(ob, mk)[z["ix"][t0]])): t = "man"
         if t == "line" and not r.get("line"): t = "man"
         n = 1 if t == "line" else int(r.get("n") or 0)
@@ -163,6 +166,22 @@ def find(en, H, meta, P):
     s = (rd("thesis/links.json") or {}).get("shift") or {}
     for x in (s.get("list") or [])[:6]: o.append(dict(k="link", id=None, shift=1, q=f"{B.josa(x['xn'], '과', '와')} {x['yn']} 섹터의 관계가 왜 평소와 달라졌을까?", nums=[["최근 60일 상관", x["now"], "", (rd("thesis/links.json") or {})["day"]["KR"]], ["평소(중앙값)", x["med"], "", "지난 기간"]], anti="며칠의 큰 변동이 상관을 흔든 것일 수 있고, 상관은 원인을 말해 주지 않습니다.", next=[None, "다음 주 다시 계산할 때도 범위 밖인지"], sec=x["yn"], obj=x["y"], mk="KR", grade=1, day=(rd("thesis/links.json") or {})["day"]["KR"], w=1 + (1 if x["path"] else 0), path=x["path"], why=f"지난 기간의 95% 범위({x['lo']:+.2f}~{x['hi']:+.2f})를 벗어났습니다."))
     return sorted(o, key=lambda x: -x["w"])[:40]
+# ---------- 오늘의 자료 ----------
+def choose(en, H, meta, mine, fb):
+    """장전·마감 회차마다 자료를 고른다. 같은 회차에는 처음 고른 것을 지키고 빈자리만 채운다. 고른 자료는 관련 가설의 근거로 이어 둔다"""
+    R = rd("research.json"); now = en.now
+    if not R: return
+    k = f"{now.date()}-{'pre' if now.hour < 12 else 'close'}"; P = meta.setdefault("picks", {}); done = {i for q, L in P.items() if q != k for i in L}; W = en.W
+    def info(i):
+        for z in W.m.values():
+            if i in z["col"] and z["sec"][z["col"][i]] >= 0: return z["secs"][z["sec"][z["col"][i]]]
+    V = {r["id"]: r.get("v20") * (1400 if m == "US" else 1) for m in ("KR", "US") for f in ("latest", "rest") for r in (rd(f"scan/{f}-{m}.json") or {}).get("rows", []) if r.get("v20")}
+    L = PK.pick(R["issues"], rd("topics.json"), H, now, info, lambda i: W.name(i), mine, fb, done, 8, V.get); old = P.get(k, []); L = ([x for x in L if x["id"] in old] + [x for x in L if x["id"] not in old])[:5]; P[k] = list(dict.fromkeys(old + [x["id"] for x in L]))[:8]; [P.pop(q) for q in sorted(P)[:-8]]
+    for x in L:
+        for h in x["hs"]:
+            e = H[h].setdefault("doc", [])
+            if all(y["id"] != x["id"] for y in e): e.append(dict(id=x["id"], t=x["t"], u=x["u"], s=x["s"], at=x["at"], anti=x["anti"])); del e[:-8]
+    old = rd("picks.json") or {}; hist = [q for q in old.get("hist", []) if q["k"] != k][-19:] + ([dict(k=k, L=[dict(id=x["id"], t=x["t"], u=x["u"], obj=x["obj"], n=x["n"], kind=x["kind"]) for x in L])] if L else []); put(OUT / "picks.json", dict(at=int(now.timestamp()), k=k, w=PK.W, list=L, hist=hist)); print("오늘의 자료", len(L), [x["t"][:24] for x in L])
 # ---------- 복사·발송용 브리핑 ----------
 def say(H, F, K, now):
     """메신저 1분, 노션 3분 글. 내 질문·메모·매매 기록과 증권사에서 받은 수급에서 나온 가설은 넣지 않는다"""
@@ -170,7 +189,7 @@ def say(H, F, K, now):
     if not R: return
     b = R["brief"]; ses = b.get("ses") if b.get("ses") in ("pre", "close") else "pre" if now.hour < 9 else "close"; nm = dict(pre="장전", close="마감")[ses]; sg = lambda x, u: ("+" if x > 0 else "−" if x < 0 else "") + (f"{abs(x):.0f}" if u == "bp" else f"{abs(x):.2f}") + u; md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"
     ok = [h for h in H.values() if h["kind"] == "auto" and h["grp"] != "수급"]; own = {h["id"] for h in H.values()} - {h["id"] for h in ok}; day = {m: max((h["t0"] for h in ok if h["mk"] == m), default="") for m in ("KR", "US")}; last = max((h["vers"][-1]["asof"] for h in ok), default=""); ch = [h for h in ok if h["st"] == "open" and len(h["vers"]) > 1 and h["vers"][-1]["asof"] == last and h["vers"][-1]["state"] in ("down", "void", "up")]; en = [h for h in ok if h["st"] == "done" and h["out"]["day"] == last]
-    f = next((x for k in ("market", "against", "link") for x in F if x["k"] == k and x.get("id") not in own), None); num = ", ".join(f"{x['n']} {sg(x['c'], x['u'])}" for x in b["num"][:5]); st = dict(up="근거 강화", down="근거 약화", void="무효화 조건 충족"); rs = dict(yes="확인", no="불일치", na="자료 부족", void="전제 미충족"); nx = K[0] if K else None; base = f"한국 {md(b['kr'])}, 미국 {md(b['us'])} 종가 기준"
+    f = next((x for k in ("market", "against", "link") for x in F if x["k"] == k and x.get("id") not in own), None); num = ", ".join(f"{x['n']} {sg(x['c'], x['u'])}" for x in b["num"][:5]); st = dict(up="근거 강화", down="근거 약화", void="무효화 조건 충족"); rs = dict(yes="확인", no="불일치", na="자료 부족", void="전제 미충족"); nx = K[0] if K else None; pv = b.get("prov") or {}; base = ", ".join(f"{t} {md(b[k.lower()])} 종가" + (f"(장중 잠정 {md(str(pv[k])[:10])} 값이 섞임)" if isinstance(pv.get(k), str) and pv[k][:4].isdigit() else "(지금은 장중이라 바뀔 수 있음)" if pv.get(k) else "") for k, t in (("KR", "한국"), ("US", "미국"))) + " 기준"
     t = [f"[{nm} {now.month}/{now.day} {now:%H:%M}] {b['main']['t']}", num, "반대 근거: " + b["main"]["anti"]]
     if f: t.append("오늘의 발견: " + f["q"])
     t += [f"가설 {st[h['vers'][-1]['state']]}: {h['q']}" for h in ch[:2]] + [f"가설 결과 {rs[h['res']]}: {h['q']}" for h in en[:2]]; t.append("다음 확인: " + (f"{md(nx['d'])} {nx['t']} {nx['title']}" if nx else b["main"]["when"])); t.append(base + ". 규칙에 따른 관찰이며 투자 권유가 아닙니다.")
@@ -180,14 +199,14 @@ def say(H, F, K, now):
     n += ["", "## 다음 확인", *([f"- {md(k['d'])} {k['t']} {k['title']}: {k['hi']}, {k['lo']}" for k in K] or [f"- {b['main']['when']}"]), "", "규칙에 따른 관찰 기록이며 투자 권유가 아닙니다."]
     put(DIR / "brief.json", dict(at=int(now.timestamp()), ses=ses, day=str(now.date()), kr=b["kr"], us=b["us"], tg="\n".join(t), nt="\n".join(n)))
 # ---------- 실행 ----------
-def go(store, now=None, hy=None, flow=None, W=None, live=None, marks=None, cfg=None):
+def go(store, now=None, hy=None, flow=None, W=None, live=None, marks=None, cfg=None, mine=((), ()), fb=None):
     for k, (a, b) in dict(min_ind=(5, 50), min_side=(.5, .9), cover=(.5, 1), drop=(3, 40)).items():      # 설정에서 바꾼 값은 앞으로 등록할 가설에만 적용된다
         v = (cfg or {}).get(k); rules.CFG[k] = v if isinstance(v, (int, float)) and a <= v <= b else rules.BASE[k]
     t = time.time(); now = now or D.datetime.now(KST)
     if W is None:
         try: W, live = world.load(paths.CACHE, OUT, dict(flow=flow, fin=rd("dart_fin.json", {})))
-        except (OSError, KeyError, ValueError) as e: print("순위 계산 자료가 없어 가설을 갱신하지 않았습니다", type(e).__name__); return None
-    if not W.m: print("순위 계산 자료가 없어 가설을 갱신하지 않았습니다"); return None
+        except (OSError, KeyError, ValueError) as e: print("전체 종목 시세를 먼저 받아야 가설을 계산할 수 있습니다. 시세 작업이 끝나면 이어서 합니다"); return False
+    if not W.m: print("전체 종목 시세를 먼저 받아야 가설을 계산할 수 있습니다. 시세 작업이 끝나면 이어서 합니다"); return False
     H, meta = store.load(); L = explore(W, meta, now); en = E.Engine(W, now, live, meta.get("links")); last = {m: W.m[m]["days"][-1] for m in W.m}; seen = meta.get("seen", {}); before = {k: h["st"] for k, h in H.items()}; vn = {k: len(h["vers"]) for k, h in H.items()}
     legacy(en, H, meta); users(en, H, hy)
     for h in H.values():
@@ -200,7 +219,7 @@ def go(store, now=None, hy=None, flow=None, W=None, live=None, marks=None, cfg=N
     done = [k for k, h in H.items() if h["st"] == "done" and before.get(k) == "open"]; chg = [k for k, h in H.items() if h["st"] == "open" and k in vn and len(h["vers"]) > vn[k]]
     log = meta.setdefault("runs", []); nm = {x[0] + x[1] + x[2] for r in log for x in r.get("miss", [])}; miss = [x for x in miss if x[0] + x[1] + x[2] not in nm]; meta["seen"] = last; meta["at"] = int(now.timestamp())
     if new or done or chg or miss or seen != last: log.append(dict(at=int(now.timestamp()), d=last, new=new, chg=chg, done=done, miss=miss)); del log[:-60]
-    export(store, en, H, meta); store.save(H, meta); print("가설 새로", len(new), "바뀜", len(chg), "판정", len(done), "놓친 신호", len(miss), "| 진행", sum(h["st"] == "open" for h in H.values()), "전체", len(H), f"{time.time() - t:.0f}초"); return en
+    choose(en, H, meta, mine, fb); export(store, en, H, meta); store.save(H, meta); print("가설 새로", len(new), "바뀜", len(chg), "판정", len(done), "놓친 신호", len(miss), "| 진행", sum(h["st"] == "open" for h in H.values()), "전체", len(H), f"{time.time() - t:.0f}초"); return en
 def export(store, en, H, meta):
     W = en.W; ver = [[r.id, r.ver] for r in en.rules]; key = "|".join(f"{m}{W.m[m]['days'][-1]}" for m in W.m) + json.dumps(ver); rp = rd("thesis/replay.json") or {}
     if rp.get("key") != key:

@@ -73,12 +73,42 @@ def tag(i, t):
         o["tags"].append(t)
         try: db.save_personal(d, p["rev"], "봇 태그"); return True
         except db.Conflict: continue
+def picks():
+    try: return json.loads((place.OUT / "picks.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return None
+def react(i, a):
+    """오늘의 자료 버튼. 내 기록에만 적는다. hy 가설로 추적, st 관심 등록, no 관련 없음"""
+    z = picks() or {}; x = next((y for y in z.get("list", []) if y["id"] == i), None) or next((y for q in reversed(z.get("hist", [])) for y in q["L"] if y["id"] == i), None)
+    if not x: return "지난 자료라 찾지 못했습니다"
+    for _ in range(6):
+        p = db.personal(); d = p["data"] or dict(v=1, groups=[dict(id="g1", name="관심", items=[], log=[])]); L = d.setdefault("pk", []); o = x.get("obj"); t = now(); say = ""
+        if any(y["id"] == i and y["a"] == a for y in L): return "이미 처리했습니다"
+        if a == "hy":
+            mk = "KR" if not o or o.endswith((".KS", ".KQ")) else "US"; b = (d.get("benchFor") or {}).get(o) or ("^KS11" if mk == "KR" else "^GSPC"); r = dict(t="rel", a=o, b=b, n=10) if o else dict(t="man")
+            d.setdefault("hy", []).insert(0, dict(id="u" + R.token_hex(5), d=f"{t:%Y-%m-%d}", at=int(time.time()), q=f"{x['n']}: 이 소식이 나온 뒤 10거래일 동안 시장보다 더 오를까? ({x['t'].split(': ')[-1][:40]})" if o else x["t"][:80] + ": 이 소식의 영향이 실제 숫자로 이어질까?", fact=f"{x['t']} {x['u']}"[:400], mine="", anti=x.get("anti") or "", view="hold", rule=r, due=None if o else f"{t + D.timedelta(days=30):%Y-%m-%d}", obj=o, mk=mk, px=None, pxd=None, src="pick:" + i, sig=None, **{"from": "오늘의 자료"})); say = "가설로 추적합니다. 10거래일 뒤 시장과 비교해 판정합니다" if o else "질문으로 저장했습니다. 30일 뒤 직접 판정합니다"
+        elif a == "st":
+            if not o: return "연결된 종목이 없는 소식입니다"
+            G = d["groups"][0]; any(y["id"] == o for g in d["groups"] for y in g["items"]) or (G["items"].append(dict(id=o, rk0=None, g0=None, d=f"{t:%Y-%m-%d}", px=None)), G.setdefault("log", []).append(dict(d=f"{t:%Y-%m-%d}", act="add", id=o, w=1))); say = f"{x['n']}을(를) 관심목록에 넣었습니다"
+        else: say = "비슷한 유형을 앞으로 덜 보여 드립니다"
+        L.insert(0, dict(id=i, a=a, k=x.get("kind"), sec=x.get("sec"), at=int(time.time()))); del L[400:]
+        try: db.save_personal(d, p["rev"], "오늘의 자료"); return say
+        except db.Conflict: continue
+    return "저장이 겹쳤습니다. 다시 눌러 주세요"
+def pickmsg(k):
+    """그 회차에 고른 자료 한 통. 관심목록에 있다는 이유는 보내지 않는다"""
+    z = picks()
+    if not z or z.get("k") != k or not z["list"]: return None
+    T, K = ["오늘 먼저 확인할 자료"], []
+    for n, x in enumerate(z["list"], 1):
+        w = [y for y in x["why"] if "관심목록" not in y]; T.append(f"\n{n}. {x['t'][:90]}" + (f"\n왜: {', '.join(w)}" if w else "") + f"\n반대로 보면: {x['anti']}\n확인할 것: {x['next']}\n{x['u']}"); K.append([dict(text=f"{n} {t}", callback_data=f"p:{x['id']}:{a}") for a, t in (("hy", "가설로 추적"), ("st", "관심 등록"), ("no", "관련 없음")) if a != "st" or x["obj"]])
+    return dict(text="\n".join(T)[:4000], reply_markup=dict(inline_keyboard=K))
 # ---------- 받기 ----------
 def one(u, c):
     q = u.get("callback_query"); m = u.get("message")
     if q:
         g = q.get("message", {}).get("chat", {})
         if q["from"]["id"] == c["uid"] and g.get("id") == c["chat"] and (z := re.fullmatch(r"t:(\w+):(.{1,20})", q.get("data", ""))): ok = tag(z[1], z[2]); c["reply"] and call("answerCallbackQuery", callback_query_id=q["id"], text=f"#{z[2]} 붙였습니다" if ok else "자료를 찾지 못했습니다")
+        elif q["from"]["id"] == c["uid"] and g.get("id") == c["chat"] and (z := re.fullmatch(r"p:([\w-]{1,40}):(hy|st|no)", q.get("data", ""))): s = react(z[1], z[2]); call("answerCallbackQuery", callback_query_id=q["id"], text=s[:190])
         return
     if not m or m.get("chat", {}).get("type") != "private" or m.get("from", {}).get("is_bot"): return
     uid, chat, t = m["from"]["id"], m["chat"]["id"], (m.get("text") or "").strip(); w = c["pair"]
@@ -119,10 +149,14 @@ def push():
     h, m = slots()[b["ses"]]; s = t.replace(hour=h, minute=m, second=0, microsecond=0); k = f"{b['day']}-{b['ses']}"
     if t < s or b["at"] < s.timestamp() - 1800 or k in c["sent"]: return None
     if t > s + D.timedelta(hours=3): conf(sent=dict(list(c["sent"].items())[-40:]) | {k: "missed"}); return "missed"
-    return deliver(k, b["tg"])
-def deliver(k, text):
+    from pipeline.brief import KRX
+    if b["ses"] == "close" and f"{t:%Y-%m-%d}" in KRX: conf(sent=dict(list(c["sent"].items())[-40:]) | {k: "holiday"}); return "holiday"      # 한국 휴장일에는 아침 한 번만
+    r = deliver(k, b["tg"]); x = pickmsg(k)
+    if r == "ok" and x and c.get("pick", True): deliver(k + "-picks", x["text"], reply_markup=x["reply_markup"])
+    return r
+def deliver(k, text, **a):
     c = conf(); S = dict(list(c["sent"].items())[-40:]); conf(sent=S | {k: "try"})      # 보내기 전에 적어 두어, 도중에 꺼져도 두 번 보내지 않는다
-    try: call("sendMessage", chat_id=c["chat"], text=text[:4000], link_preview_options=dict(is_disabled=True)); r, e = "ok", ""
+    try: call("sendMessage", chat_id=c["chat"], text=text[:4000], link_preview_options=dict(is_disabled=True), **a); r, e = "ok", ""
     except Unsure as x: r, e = "unsure", str(x) + ". 도착했는지 텔레그램에서 확인하세요. 다시 보내지 않습니다"
     except Fail as x: r, e = "fail", str(x)
     conf(sent=S | {k: r}, err=e); return r
@@ -132,6 +166,8 @@ def test():
     if not b: raise Fail("보낼 브리핑이 아직 없습니다")
     r = deliver(f"test-{int(time.time())}", "[시험] " + b["tg"])
     if r != "ok": raise Fail(conf()["err"])
+    x = pickmsg((picks() or {}).get("k"))
+    if x: deliver(f"test-{int(time.time())}-picks", x["text"], reply_markup=x["reply_markup"])
 def tick(wait=0):
     r = None
     try: n = pull(wait); r = push(); c = conf(); print("받음", n, "보냄", r or "없음"); (c["err"] and r is None and not n) and conf(err="")
@@ -150,5 +186,5 @@ def loop():
         time.sleep(1 if ok else 30)
 def view():
     """화면에 보여 줄 상태. 토큰과 계정 번호는 넣지 않는다"""
-    c = conf(); b = brief(); s = c["sent"]; return dict(have=vault.have().get("tg"), recv=c["recv"], send=c["send"], reply=c["reply"], linked=bool(c["ok"]), name=c["name"], bot=c["bot"], pair=c["pair"] and dict(c=c["pair"]["c"], until=c["pair"]["until"]), wait=c["wait"] and dict(name=c["wait"]["name"], user=c["wait"]["user"]), err=c["err"], at=c["at"], gap=c.get("gap"), sent=list(s.items())[-6:], brief=b, times=place.machine().get("brief") or "07:10,17:10")
+    c = conf(); b = brief(); s = c["sent"]; return dict(have=vault.have().get("tg"), recv=c["recv"], send=c["send"], reply=c["reply"], linked=bool(c["ok"]), name=c["name"], bot=c["bot"], pair=c["pair"] and dict(c=c["pair"]["c"], until=c["pair"]["until"]), wait=c["wait"] and dict(name=c["wait"]["name"], user=c["wait"]["user"]), err=c["err"], at=c["at"], gap=c.get("gap"), sent=list(s.items())[-6:], pick=(pickmsg((picks() or {}).get("k")) or {}).get("text"), brief=b, times=place.machine().get("brief") or "07:10,17:10")
 if __name__ == "__main__": db.init(); sys.exit(0 if tick() else 1)

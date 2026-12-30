@@ -74,7 +74,7 @@ TREASURY = [("UST2Y","nominal","2 Yr","미국채 2년"),("UST10Y","nominal","10 
 # 언론사·기관이 직접 제공하는 공식 RSS만 사용
 FEEDS = [("연합뉴스","https://www.yna.co.kr/rss/market.xml"),("연합뉴스","https://www.yna.co.kr/rss/economy.xml"),("연합인포맥스","https://news.einfomax.co.kr/rss/allArticle.xml"),
  ("한국경제","https://www.hankyung.com/feed/finance"),("한국경제","https://www.hankyung.com/feed/economy"),("이데일리","https://rss.edaily.co.kr/stock_news.xml"),
- ("서울경제","https://www.sedaily.com/rss/finance"),("미 연준","https://www.federalreserve.gov/feeds/press_all.xml")]
+ ("서울경제","https://www.sedaily.com/rss/finance"),("미 연준","https://www.federalreserve.gov/feeds/press_all.xml"),("한국은행","https://www.bok.or.kr/portal/bbs/B0000552/news.rss?menuNo=200690"),("미 FDA","https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/press-releases/rss.xml"),("엔비디아","https://nvidianews.nvidia.com/releases.xml")]
 # 뉴스 분류: 태그 → 제목 키워드
 TAGS = {"금리·연준":["연준","FOMC","국채","금리","파월","기준금리","한국은행","금통위","Federal Reserve","FOMC statement"],"환율":["환율","달러-원","달러화","달러 강세","달러 약세","엔화","위안화","엔저"],"물가·경기":["CPI","물가","고용","GDP","PMI","소비자","수출","경기침체","성장률"],
  "지정학·유가":["유가","원유","WTI","공습","중동","이란","러시아","관세","쿠바","호르무즈"],"증시":["코스피","코스닥","뉴욕증시","나스닥","S&P","외국인","증시"],

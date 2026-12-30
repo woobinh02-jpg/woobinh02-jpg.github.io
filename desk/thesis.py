@@ -1,5 +1,5 @@
 """개인용 가설 실행: 엔진은 공개판과 같고, 저장만 내 PC 의 SQLite 에 한다. 내가 쓴 질문도 함께 판정한다.  python -m desk.thesis"""
-import json, os, sys
+import json, os, sys, time
 from . import db, place
 os.environ.setdefault("TD_OUT", str(place.OUT)); os.environ.setdefault("TD_CACHE", str(place.CACHE)); os.environ.setdefault("TD_STATE", str(place.STATE)); sys.path.insert(0, str(place.APP / "pipeline"))
 class SqlStore:
@@ -30,5 +30,9 @@ def flow():
     return o
 def main():
     db.init(); from thesis import run; p = db.personal()["data"] or {}; m = place.machine()
-    run.go(SqlStore(), hy=p.get("hy"), flow=flow(), marks=p.get("hyst"), cfg=p.get("hycfg"))
+    ids = {i["id"] for g in p.get("groups") or [] for i in g.get("items") or []}; T = int(time.time()) - 60 * 86400; fb = {}
+    for x in p.get("pk") or []:                                   # 최근 60일의 '관련 없음'만 노출을 줄인다. 가설로 추적한 유형은 그만큼 되돌린다
+        if x.get("at", 0) >= T and x.get("a") in ("no", "hy"):
+            for k in ("k:" + str(x.get("k")), "s:" + str(x.get("sec"))): fb[k] = fb.get(k, 0) + (1 if x["a"] == "no" else -1)
+    r = run.go(SqlStore(), hy=p.get("hy"), flow=flow(), marks=p.get("hyst"), cfg=p.get("hycfg"), mine=({i.split(":", 2)[2] for i in ids if i.startswith("sec:")}, ids), fb={k: max(0, v) for k, v in fb.items()}); sys.exit(3 if r is False else 0)
 if __name__ == "__main__": main()

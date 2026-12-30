@@ -44,6 +44,7 @@ def secrets():
     v = vault.open_vault(); return {k: x for k in ("DART_API_KEY", "ECOS_API_KEY", "FRED_API_KEY", "DATA_GO_KR_SERVICE_KEY", "KOSIS_API_KEY", "EIA_API_KEY") if (x := v.get("Api/" + k))}
 def env(name):
     e = {k: v for k, v in os.environ.items() if not re.search(r"(DART|ECOS|FRED|KOSIS|EIA)_API_KEY$|SERVICE_KEY$", k)} | dict(TD_OUT=str(place.OUT), TD_CACHE=str(place.CACHE), TD_STATE=str(place.STATE), THESIS_HOME=str(place.HOME), PYTHONUTF8="1", PYTHONUNBUFFERED="1", TD_FIN_BUDGET="2400", TD_FUND_S="1800", TD_BRIEF=place.machine().get("brief") or "07:10,17:10")
+    if (c := place.machine().get("contact")): e["TD_SEC_CONTACT"] = c
     if JOBS[name][3] == "dart" or name in ("econ", "series", "funds", "extra"): e |= secrets()
     return e
 def seed():
@@ -108,6 +109,7 @@ def due(t, force=False):
     for n in ("funds", "f13"):
         if day(ok(n)) != today or a[n].get("st") == "part" and T - ok(n) >= 1500: out.append(n)
     if "filings" in out: out.append("deals")
+    if "scan" not in out and T - max(ok("scan"), a["scan"].get("start") or 0) > 1500 and not all((place.CACHE / f"base-{k}.npz").exists() for k in ("KR", "US")): out.append("scan")      # 가설 계산에 쓰는 바탕 자료가 아직 없으면 순위부터 다시 계산한다
     if force or not fresh("extra", 360): out.append("extra")
     if out: out += ["research", "thesis"]
     tg = db.meta("tg") or {}

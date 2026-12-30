@@ -1,0 +1,13 @@
+/* 오늘의 자료: 모은 공시·뉴스에서 먼저 확인할 것만 고른 목록과 버튼. 반응은 내 기록(store().pk)에 적고 다음 선정에 반영한다 */
+import {esc} from './core.js';
+import {get,row,mkOf} from './data.js';
+import {store,save,addTo,starred,tabs} from './store.js';
+import {p,link,empty,kst} from './ui.js';import {infoOf} from './watch.js';
+let P=null;export const loadPicks=async()=>{P=await get('picks.json',true).catch(()=>null)};
+const did=(id,a)=>(store().pk??[]).some(x=>x.id===id&&(!a||x.a===a));
+const NM={new:'새로움',size:'사건의 크기',react:'주가 반응',liq:'거래 규모',rep:'관련 사건 증가',src:'출처',mine:'관심목록'};
+export function pickBox(){if(!P)return empty('다음 갱신 때 고릅니다.','na');const L=P.list.filter(x=>!did(x.id,'no'));if(!L.length)return empty('이번 회차에 먼저 볼 만한 새 자료가 없습니다. 억지로 채우지 않습니다.');
+  return `<ol class="pks">${L.map(x=>`<li><div class="pkh"><a class="nmk" href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.t)}</a><small>${esc(x.kind)}, ${esc(x.s)}, ${x.day?x.day.slice(5).replace('-','/')+' 공시':kst(x.at)}${x.obj?` · ${link(x.obj)} ${p(row(x.obj)?.r1)}`:''}</small></div>${x.deal?.length?`<p>${x.deal.map(esc).join(' · ')}</p>`:''}<p><b>고른 이유</b> ${x.why.map(esc).join(', ')}</p><p><b>반대로 보면</b> ${esc(x.anti)}</p><p><b>확인할 것</b> ${esc(x.next)}${x.hs.length?`. <a href="#thesis" data-th="${esc(x.hs[0])}|1">관련 가설 ${x.hs.length}건</a>에 근거로 이어 두었습니다`:''}</p><div class="ctl">${did(x.id,'hy')?'<span class="chip ok">가설로 추적 중</span>':`<button class="btn" data-pk="hy|${esc(x.id)}">가설로 추적</button>`}${x.obj?(starred(x.obj)?'<span class="chip">관심 종목</span>':`<button class="btn" data-pk="st|${esc(x.id)}">관심 등록</button>`):''}<button class="lk" data-pk="no|${esc(x.id)}">관련 없음</button><details class="pkd"><summary>점수 ${x.v}</summary><span>${Object.entries(x.sc).map(([k,v])=>`${NM[k]??k} ${v}`).join(', ')}</span></details></div></li>`).join('')}</ol><p class="fine">공시 원문과 여러 매체의 제목을 묶어 새로움, 크기, 반응, 거래 규모로 고릅니다. 같은 업종과 유형은 두 건까지만 넣습니다. ‘관련 없음’을 누른 유형은 60일 동안 덜 보입니다. 오를 종목을 고른 것이 아닙니다.</p>`}
+export function pickEvent(t,redraw,ask,toast){const v=t.closest('[data-pk]')?.dataset.pk;if(!v)return false;const [a,id]=v.split('|'),x=P.list.find(y=>y.id===id);if(!x)return true;const done=()=>{(store().pk??=[]).unshift({id,a,k:x.kind,sec:x.sec,at:Date.now()/1000|0});store().pk.length=Math.min(400,store().pk.length);save();redraw()};
+  if(a==='hy'){const mk=x.obj?mkOf(x.obj):'KR',b=x.obj&&(store().benchFor[x.obj]||store().bench[mk]);ask({q:x.obj?`${x.n}: 이 소식이 나온 뒤 시장보다 더 오를까?`:x.t+': 이 소식이 실제 숫자로 이어질까?',fact:x.t+'\n'+x.u,anti:x.anti,obj:x.obj,rule:x.obj?{t:'rel',a:x.obj,b,n:10}:{t:'man'},src:'pick:'+id,from:'오늘의 자료'},()=>{done();toast('가설로 추적합니다')})}
+  else if(a==='st'){addTo(tabs()[0].id,x.obj,infoOf(x.obj));done();toast('관심목록에 넣었습니다')}else{done();toast('비슷한 유형을 덜 보여 드립니다')}return true}

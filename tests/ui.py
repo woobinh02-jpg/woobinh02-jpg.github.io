@@ -107,7 +107,7 @@ with sync_playwright() as p:
     # 자료 실패: 탐색 자료만 없을 때와 전체 실패
     c2 = b.new_context(viewport=dict(width=390, height=844), is_mobile=True, has_touch=True); q = c2.new_page(); q.route("**/data/scan/**", lambda r: r.abort()); q.goto(BASE + "#scan"); q.wait_for_selector("main h1"); q.wait_for_timeout(600); ok("탐색 자료 실패 문구", q.locator("[data-state=fail]").count() > 0); q.goto(BASE + "#today"); q.wait_for_timeout(700); ok("탐색 자료가 없어도 홈은 열림", "코스피" in q.inner_text("main") or "미국 10년" in q.inner_text("main"))
     q.unroute("**/data/scan/**"); q.reload(); q.wait_for_timeout(1500); q.locator("#w-lead tr[data-pick] td").first.click(); q.wait_for_timeout(900); ok("모바일 패널 전체 화면", q.evaluate("document.querySelector('#panel').getBoundingClientRect().width") == 390); q.locator("[data-panelclose]").click(); q.click("#moreb"); q.wait_for_timeout(400); ok("모바일 더보기 메뉴", q.evaluate("document.querySelector('#nav').getBoundingClientRect().left") == 0)
-    for h in "today market macro sectors flow scan screen guru stock watch compare notes thesis replay monthly trades feed settings stock-000660 sector-kr-semi".split():
+    for h in "today market macro sectors flow scan screen guru stock work book watch compare notes thesis replay monthly trades feed settings stock-000660 sector-kr-semi".split():
         q.goto(BASE + "#" + h); q.wait_for_timeout(900); w = q.evaluate("document.documentElement.scrollWidth"); ok(f"모바일 가로 밀림 없음 #{h}", w <= 390, w)
     b.close()
 print(f"\n{sum(R)}/{len(R)} 통과"); sys.exit(0 if all(R) else 1)

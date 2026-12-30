@@ -11,7 +11,7 @@ def state():
     for n, j in jobs.JOBS.items(): s = jobs.stat(n); s.pop("hist", None); s.pop("pid", None); J.append(dict(k=n, t=j[0], need=j[3], **{a: b for a, b in s.items() if a not in ("k", "t")}))
     with db.use() as c: R = [dict(r) for r in c.execute("select job,trig,start,stop,st,msg from runs order by id desc limit 40")]; F = c.execute("select count(*), sum(err is not null) from fstat").fetchone()
     B = backup.listing(); L = db.meta("backups") or []
-    return dict(v=VERSION, now=int(time.time()), jobs=J, runs=R, auto=m["auto"], sched=diag.once("sch", 20, schedule.state), last=jobs.stat("_auto"), keys=vault.have(), flow=db.meta("fstate"), fcount=[F[0], F[1] or 0], ktest=db.meta("ktest"), dialog=db.meta("dialog"),
+    return dict(v=VERSION, now=int(time.time()), jobs=J, runs=R, auto=m["auto"], contact=m.get("contact") or "", sched=diag.once("sch", 20, schedule.state), last=jobs.stat("_auto"), keys=vault.have(), flow=db.meta("fstate"), fcount=[F[0], F[1] or 0], ktest=db.meta("ktest"), dialog=db.meta("dialog"),
                 backup=dict(folder=m["backup"], daily=m["daily"], monthly=m["monthly"], files=B, last=L[-1] if L else None, ok=next((x for x in reversed(L) if x["ok"]), None), preview=backup.preview(), restored=db.meta("restored"), local=m["backup"].startswith(str(place.HOME))), size=diag.sizes(), missing=diag.once("miss", 30, diag.missing), home=str(place.HOME), personal=dict(rev=db.personal()["rev"], at=db.personal()["at"]), win=os.name == "nt")
 class Http(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"; server_version = "MarketScreener"; sys_version = ""
@@ -133,6 +133,17 @@ class Http(http.server.BaseHTTPRequestHandler):
                     else: return 400, dict(err="없는 항목입니다")
             except telegram.Fail as e: return 409, dict(err=str(e))
             return telegram.view()
+        if a == "contact":
+            t = str(b.get("t") or "").strip()
+            if t and not re.fullmatch(r"[\w.+-]{1,64}@[\w-]+(\.[\w-]+)+", t): return 400, dict(err="이메일 주소 형식이 아닙니다")
+            place.machine(contact=t); t and spawn("desk.jobs", "extra", "f13"); return
+        if a == "book":
+            import base64
+            from . import facts
+            try: C, miss, iss, J = facts.read([base64.b64decode(x, validate=True) for x in (b.get("files") or [])[:8]])
+            except Exception as e: return 400, dict(err="엑셀을 읽지 못했습니다. .xlsx 파일인지 확인하세요" + (f" ({e})" if isinstance(e, ValueError) and "큽니다" in str(e) else ""))
+            if C or iss: facts.save(C, iss)
+            return dict(n=len(C), miss=miss, iss=len(iss), journal=J)
         if a == "times":
             t = str(b.get("t"))
             if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d,([01]\d|2[0-3]):[0-5]\d", t) or not t[:5] < "09:00" <= "15:40" <= t[6:]: return 400, dict(err="장전은 09:00 전, 마감은 15:40 뒤로 정하세요")

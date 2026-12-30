@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import * as W from '../web/js/workcalc.js';import {xlsx,col} from '../web/js/xlsx.js';
+const near=(a,b,e=1e-9)=>assert.ok(Math.abs(a-b)<=e,`${a} != ${b}`);
+test('시장·업종·고유를 더하면 전체와 같다',()=>{const L=W.split([100,110,99],[50,51,50],[10,10.5,10.2]),s=W.sum(L,0,2);near(s.m+s.x+s.o,s.t);near(W.pc(s.t),-1,1e-9)});
+test('큰 흐름은 20% 되돌림에서만 갈린다',()=>{assert.deepEqual(W.swings([100,110,120,115,150,118,121,100,125]),[{a:0,b:4},{a:4,b:7},{a:7,b:8}]);assert.deepEqual(W.swings([100,105,103]),[{a:0,b:2}])});
+test('실적은 법정 기한 뒤부터 쓴다',()=>{const f=['2025-1Q','2025-2Q','2025-3Q','2025-4Q','2026-1Q'].map((q,i)=>({q,op:i+1,net:1}));assert.equal(W.ttmAt(f,'2026-05-14').v,10);assert.equal(W.ttmAt(f,'2026-05-15').v,14);assert.equal(W.ttmAt(f,'2026-03-30'),null);assert.equal(W.ttmAt(f.filter(x=>x.q!=='2025-4Q'),'2026-05-15'),null)});
+test('주가 = 이익 × 배수',()=>{const f=[];for(let y=2024;y<2027;y++)for(let k=1;k<5;k++)f.push({q:`${y}-${k}Q`,op:y===2026?20:10,net:1});const m=W.multi(f,100,'2026-04-10',150,'2027-04-10');near(W.pc(m.e),100,1e-9);near(W.pc(m.m),-25,1e-9);assert.ok(W.multi(f.map(x=>({...x,op:-1})),1,'2026-04-10',1,'2027-04-10').why)});
+test('중앙값·조화평균',()=>{assert.equal(W.median([3,null,1,10]),3);near(W.harmonic([10,20]),13.333333333333334,1e-9);assert.equal(W.harmonic([-1,null]),null)});
+test('손실 한도 수량',()=>{const s=W.sizing(1e7,1,50000,46000,30);assert.equal(s.n,25);assert.equal(s.loss,100000);assert.equal(W.sizing(1e7,1,50000,49900,20).by,'최대 비중');assert.equal(W.sizing(1e7,1,50000,51000),null)});
+test('위험: 같은 종목 둘은 분산되지 않는다',()=>{const a=Array.from({length:80},(_,i)=>Math.sin(i*1.7)/50),b=a.map((v,i)=>Math.cos(i*2.9)/50),r=W.risk({A:a,B:a},{A:.5,B:.5}),q=W.risk({A:a,B:b},{A:.5,B:.5});near(r.pv,r.vol.A,1e-9);assert.ok(q.pv<q.vol.A);near(q.con.A+q.con.B,100,1e-6);assert.equal(W.risk({A:a.slice(0,20)},{A:1}),null)});
+test('추정 계산',()=>{const r=W.project({rev:100,mc:50},{g:10,m:20,c:50,x:10});near(r.net,11);near(r.v,110);near(r.up,120,1e-9);assert.equal(W.project({rev:100},{g:1,m:null,c:1,x:1}),null)});
+test('엑셀 칸 이름과 파일 머리',()=>{assert.equal(col(0)+col(25)+col(26)+col(27),'AZAAAB');const z=xlsx([{name:'가&나',rows:[['a',{f:'1+1',v:2,s:'n'}]]}]);assert.equal(String.fromCharCode(z[0],z[1]),'PK');assert.ok(Buffer.from(z).includes('가&amp;나'))});

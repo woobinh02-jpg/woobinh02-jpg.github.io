@@ -16,7 +16,8 @@ def nums(t):
     for a in re.findall(r"(\d+(?:\.\d+)?)\s*%", t): o.add(("%", float(a)))
     return o
 def near(a, b): return any(x == y or x[0] == y[0] == "억" and min(x[1], y[1]) >= 1000 and abs(x[1] - y[1]) / max(x[1], y[1]) <= .1 for x in a for y in b)
-def kind(t): return next((k for k, p in KIND if re.search(p, t)), "기타")
+EN = [("규제·정책", r"tariff|duties|export control|Section (232|301)|entity list|onshoring|guidance|proposes|finalizes"), ("임상·허가", r"FDA (approv|grants|authoriz)")]
+def kind(t): return next((k for k, p in EN if re.search(p, t, re.I)), None) or next((k for k, p in KIND if re.search(p, t)), "기타")
 def url(u): return re.sub(r"[?&](utm_\w+|ref|sid|from)=[^&]*", "", u).rstrip("?&/")
 class Names:
     """회사 이름 찾기. 흔한 낱말과 겹치는 이름은 앞뒤가 끊겨 있을 때만 인정하고, 두 글자 이름은 쓰지 않는다"""

@@ -8,6 +8,7 @@ web/data/dart_fin.json
 web/data/research.json
 web/data/extra.json
 web/data/topics.json
+web/data/picks.json
 web/data/deals.json
 web/data/f13.json
 web/data/fund-*.json
@@ -29,3 +30,5 @@ web/data/flow/
 web/data/listing.json
 web/data/dart_fin_meta.json
 program.zip
+facts.json
+*.xlsx

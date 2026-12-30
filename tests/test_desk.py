@@ -116,6 +116,16 @@ class Telegram(Base):
         s.g.hook = "https://other"
         with s.assertRaisesRegex(s.t.Fail, "webhook"): s.t.pair()
         s.assertFalse([m for m, _ in s.g.log if "ebhook" in m and m != "getWebhookInfo"])
+    def pick(s, k="2026-12-30-close"):
+        x = dict(id="d1", t="가나전자: 단일판매ㆍ공급계약체결", kind="공급계약", u="https://dart.fss.or.kr/x", s="DART", at=0, obj="005930.KS", n="가나전자", sec="반도체", why=["관심목록에 있는 종목", "당일 시장보다 +5.0%p"], anti="반대", next="확인", hs=[], v=60, sc={}); y = x | dict(id="n2", t="정책 발표", obj=None, n=None, kind="규제·정책", sec=None)
+        place.write(place.OUT / "picks.json", json.dumps(dict(at=1, k=k, list=[x, y], hist=[dict(k=k, L=[x, y])]))); return x
+    def tap(s, d, uid=7): s.g.n += 1; s.g.up.append(dict(update_id=s.g.n, callback_query=dict(id="q", data=d, message=dict(chat=dict(id=7)), **{"from": dict(id=uid)}))); quiet(s.t.tick)
+    def test_picks_buttons(s):
+        s.link(); s.brief(); s.pick(); os.environ["THESIS_NOW"] = "2026-12-30T17:21:00"; s.t.conf(send=True); quiet(s.t.tick); quiet(s.t.tick); m = [x for x in s.g.sent() if "먼저 확인할" in x["text"]]; s.assertEqual(len(m), 1); s.assertNotIn("관심목록", m[0]["text"]); K = m[0]["reply_markup"]["inline_keyboard"]; s.assertEqual([len(r) for r in K], [3, 2]); s.assertTrue(all(len(b["callback_data"].encode()) <= 64 for r in K for b in r))
+        s.tap("p:d1:hy", uid=9); s.assertFalse((db.personal()["data"] or {}).get("hy")); s.tap("p:d1:hy"); s.tap("p:d1:hy"); s.tap("p:d1:st"); s.tap("p:n2:no"); s.tap("p:zz:no"); d = db.personal()["data"]
+        s.assertEqual([(h["rule"]["t"], h["obj"], h["rule"]["n"]) for h in d["hy"]], [("rel", "005930.KS", 10)]); s.assertEqual([i["id"] for g in d["groups"] for i in g["items"]].count("005930.KS"), 1); s.assertEqual([(p["id"], p["a"]) for p in d["pk"]], [("n2", "no"), ("d1", "st"), ("d1", "hy")])
+    def test_holiday_close_skipped(s):
+        s.link(); s.t.conf(send=True); s.brief("close", "2026-12-31T17:20:00"); n = len(s.g.sent()); os.environ["THESIS_NOW"] = "2026-12-31T17:21:00"; quiet(s.t.tick); s.assertEqual(s.t.conf()["sent"]["2026-12-31-close"], "holiday"); s.assertEqual(len(s.g.sent()), n)
     def test_brief_once(s):
         s.link(); s.brief(); os.environ["THESIS_NOW"] = "2026-12-30T17:21:00"; quiet(s.t.tick); s.assertEqual(s.g.sent(), []); s.t.conf(send=True); quiet(s.t.tick); quiet(s.t.tick); s.assertEqual([x["text"] for x in s.g.sent()], ["요약 글"]); s.assertEqual({x["chat_id"] for x in s.g.sent()}, {7})
     def test_brief_unsure_and_missed(s):
