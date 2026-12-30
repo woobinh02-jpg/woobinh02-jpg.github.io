@@ -1,6 +1,7 @@
 """탐색 종목군(국내) 전체의 최근 공시와 분기 실적 → web/data/dart_all.json. 인증키는 환경변수 DART_API_KEY.
 실적은 '다중회사 주요계정'으로 한 번에 100개 회사씩 받아 20시간마다, 공시는 날짜별 전체 목록에서 골라 매번 갱신한다."""
 import datetime as D, io, json, os, pathlib, re, time, zipfile, xml.etree.ElementTree as X
+from concurrent.futures import ThreadPoolExecutor
 import dart
 from scan import source as S
 OUT, FIN = S.ROOT / "web/data/dart_all.json", S.ROOT / "web/data/dart_fin.json"; KEEP = S.CACHE / "dart_all.json"; DAYS = 14
@@ -27,15 +28,25 @@ def main():
     for i in fil: fil[i] = sorted({f["u"]: f for f in fil[i]}.values(), key=lambda f: f["u"], reverse=True)[:12]
     fin, fin_at = old.get("fin", {}), old.get("fin_at", 0)
     if time.time() - fin_at > 20 * 3600 or not fin or grown:
-        cs = list(back); box = {}
-        for y in (today.year - 2, today.year - 1, today.year):
-            for rc, q in dart.Q:
-                if D.date(y, q * 3, 28) > today: break
-                for k in range(0, len(cs), 90):
-                    try:
-                        for r in dart.js("fnlttMultiAcnt.json", corp_code=",".join(cs[k:k + 90]), bsns_year=y, reprt_code=rc): box.setdefault((r["corp_code"], y, rc), []).append(r)
-                    except Exception as e: print("실적 묶음 실패", y, rc, k, type(e).__name__)
-                    time.sleep(.05)
+        cs = list(back); raw = S.CACHE / "dart_rows.json"; box = {}; job = []; keep = ("fs_div", "sj_div", "account_nm", "thstrm_amount", "thstrm_add_amount")
+        if raw.exists() and not grown: box = {tuple([*k.split("|")[:1], int(k.split("|")[1]), k.split("|")[2]]): [dict(zip(keep, r)) for r in v] for k, v in json.loads(raw.read_text()).items()}
+        term = [(y, rc) for y in (today.year - 2, today.year - 1, today.year) for rc, q in dart.Q if D.date(y, q * 3, 28) <= today]
+        for y, rc in term:                                     # 지난 보고서는 보관본을 쓰고, 최근 두 개만 매일 다시 받는다
+            if (y, rc) in term[-2:] or not any(k[1:] == (y, rc) for k in box): job += [(y, rc, k) for k in range(0, len(cs), 90)]
+        def pull(j):
+            y, rc, k = j
+            for n in range(2):
+                try: return j, dart.js("fnlttMultiAcnt.json", corp_code=",".join(cs[k:k + 90]), bsns_year=y, reprt_code=rc)
+                except Exception as e: err = type(e).__name__; time.sleep(2)
+            print("실적 묶음 실패", y, rc, k, err); return j, None
+        with ThreadPoolExecutor(6) as ex:
+            for (y, rc, k), rows in ex.map(pull, job):
+                if rows is None: continue
+                for c in cs[k:k + 90]: box.pop((c, y, rc), None)
+                for r in rows: box.setdefault((r["corp_code"], y, rc), []).append({z: r.get(z) for z in keep})
+        raw.write_text(json.dumps({"|".join(map(str, k)): [[r[z] for z in keep] for r in v] for k, v in box.items()}, ensure_ascii=False, separators=(",", ":")))
+        mine = {}
+        for k in box: mine.setdefault(k[0], []).append(k)
         one = dart.js; new = {}
         try:
             for c in cs:
@@ -43,7 +54,7 @@ def main():
                 try: x = dart.quarters(c, today)[-9:]
                 except Exception as e: print("실적 계산 실패", back[c], type(e).__name__); continue
                 eq = None
-                for (cc, y, rc), rows in sorted(((k, v) for k, v in box.items() if k[0] == c), key=lambda z: (z[0][1], [a for a, _ in dart.Q].index(z[0][2])), reverse=True):
+                for (cc, y, rc), rows in sorted(((k, box[k]) for k in mine.get(c, [])), key=lambda z: (z[0][1], [a for a, _ in dart.Q].index(z[0][2])), reverse=True):
                     for fs in ("CFS", "OFS"):
                         r = next((r for r in rows if r["fs_div"] == fs and r["account_nm"].replace(" ", "") == "자본총계"), None)
                         if r and dart.amount(r["thstrm_amount"]): eq = [f"{y}-{dict(dart.Q)[rc]}Q", dart.amount(r["thstrm_amount"])]; break
