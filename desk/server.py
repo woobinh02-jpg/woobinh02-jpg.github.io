@@ -1,6 +1,6 @@
 """로컬 화면 서버. 127.0.0.1 에만 열고, 주소(Host)와 요청 출처를 확인한다. 인증키는 어떤 응답에도 넣지 않는다."""
 import base64, hashlib, hmac, http.server, json, mimetypes, os, pathlib, re, secrets, subprocess, sys, threading, time, urllib.parse
-from . import VERSION, backup, db, diag, flows, jobs, place, schedule, telegram, vault
+from . import VERSION, backup, db, diag, flows, jobs, kiwoom, place, schedule, shorts, telegram, vault
 WEB = place.APP / "web"; TOKEN = secrets.token_urlsafe(32); WRITE = threading.Lock(); LOOP = "127.0.0.1"
 mimetypes.add_type("text/javascript", ".js")
 def spawn(*a, window=False):
@@ -50,6 +50,7 @@ class Http(http.server.BaseHTTPRequestHandler):
             if p == "/api/personal": return s.out(200, db.personal())
             if m := re.fullmatch(r"/api/flow/(\d[0-9A-Z]{5})", p): return s.out(200, flows.detail(m[1]))
             if s.remote: return s.out(403, dict(err="이 기능은 노트북에서만 쓸 수 있습니다"))
+            if m := re.fullmatch(r"/api/short/(\d[0-9A-Z]{5})", p): return s.out(200, shorts.get(m[1]) or {})
             if p == "/api/state": return s.out(200, state())
             if p == "/api/tg": return s.out(200, telegram.view())
             if p == "/api/diag": return s.out(200, diag.load())
@@ -92,6 +93,11 @@ class Http(http.server.BaseHTTPRequestHandler):
             if not arg: return 400, dict(err="없는 작업입니다")
             if w in jobs.JOBS and jobs.busy(w): return 409, dict(err="이미 실행 중입니다. 겹쳐 실행하지 않습니다")
             spawn("desk.jobs", *arg); return
+        if a == "short":
+            c = str(b.get("c") or "")
+            if not re.fullmatch(r"\d[0-9A-Z]{5}", c): return 400, dict(err="국내 종목만 조회합니다")
+            try: return shorts.get(c, True)
+            except (kiwoom.Stop, vault.VaultError) as e: return 409, dict(err=str(e))
         if a == "ktest":
             with WRITE: return flows.test()
         if a == "dialog":

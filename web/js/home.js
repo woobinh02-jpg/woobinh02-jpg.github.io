@@ -4,14 +4,14 @@ import {scan,row,nameOf,secHref,marketState,secOf,hrefOf,etfOf} from './data.js'
 import {store,save,scope,idsOf,scopeName} from './store.js';
 import {flowTop,flowTag,FL,amt,fv,noFlow} from './flow.js';import {LOCAL} from './local.js';
 import {p,stage,grade,star,link,empty,segs,sel,vs,asof,moveBy,money,kst,uniLine,keep} from './ui.js';
-import {pickBox} from './picks.js';import {funnel} from './scan.js';import {basisBox} from './sector.js';
+import {pickBox} from './picks.js';import {todoBox} from './todo.js';import {funnel} from './scan.js';import {basisBox} from './sector.js';
 import {dueNotes} from './notes.js';
 import {signals} from './settings.js';
 import {infoOf} from './watch.js';
 import {R,briefBox,briefAfter,volBox,volAfter,focusBox,themeBox,issuesBox,SES} from './research.js';import {hypBox,findBox} from './thesis.js';import {copyBox,keyBox,libBox,topicBox,chanBox,wireLib} from './lib.js';
-export const WID=[['brief','오늘의 브리핑',12],['picks','오늘 먼저 볼 자료',12],['find','오늘의 발견',12],['hyps','오늘의 가설',7],['focus','먼저 볼 지표',5],['sum','시장 요약',12],['lead','오늘의 주도주',7],['sec','강한 섹터와 약한 섹터',5],['watch','내 관심종목 변화',7],['rsup','상대강도가 좋아진 섹터',5],['sig','알림 조건에 걸린 항목',5],['chg','눈에 띄게 달라진 것',7],['flow','외국인 수급',5],['news','뉴스와 공시',7],['cal','다가올 일정',5],['hyp','검토할 가설',7]];
+export const WID=[['brief','오늘의 브리핑',12],['todo','오늘 할 일',12],['picks','오늘 먼저 볼 자료',12],['find','오늘의 발견',12],['hyps','오늘의 가설',7],['focus','먼저 볼 지표',5],['sum','시장 요약',12],['lead','오늘의 주도주',7],['sec','강한 섹터와 약한 섹터',5],['watch','내 관심종목 변화',7],['rsup','상대강도가 좋아진 섹터',5],['sig','알림 조건에 걸린 항목',5],['chg','눈에 띄게 달라진 것',7],['flow','외국인 수급',5],['news','뉴스와 공시',7],['cal','다가올 일정',5],['hyp','검토할 가설',7]];
 /* 회차마다 다른 순서를 따로 저장한다. 예전에 저장한 구성은 마감 화면으로 이어받는다 */
-const ORD={pre:['brief','picks','find','hyps','focus','cal','news','watch','lead','sec','rsup','sig','chg','flow','hyp'],live:['brief','picks','find','watch','sig','lead','chg','hyps','sec','flow','news','focus','cal','rsup','hyp'],close:['brief','picks','find','hyps','focus','lead','sec','watch','rsup','sig','chg','flow','news','cal','hyp']};
+const ORD={pre:['todo','brief','picks','find','hyps','focus','cal','news','watch','lead','sec','rsup','sig','chg','flow','hyp'],live:['todo','brief','picks','find','watch','sig','lead','chg','hyps','sec','flow','news','focus','cal','rsup','hyp'],close:['todo','brief','picks','find','hyps','focus','lead','sec','watch','rsup','sig','chg','flow','news','cal','hyp']};
 export const sesNow=()=>{const s=marketState('KR'),h=+s.time.slice(0,2)*100+ +s.time.slice(3);return s.open||h>=1530&&h<1710&&s.local==='장 마감'?'live':h>=600&&h<900?'pre':'close'};
 const ses=()=>vs('home',{}).ses||sesNow();
 export const widgets=()=>{const k=ses(),w=store().wses?.[k]??(store().widgets?[...['brief','find','hyps','focus'].map(x=>[x,1]),...store().widgets.filter(x=>!['brief','find','hyps','focus'].includes(x[0]))]:[...ORD[k].map(x=>[x,1]),['sum',0]]);return [...w,...WID.filter(x=>!w.some(y=>y[0]===x[0])).map(x=>[x[0],1])]};
@@ -19,7 +19,7 @@ const st=()=>vs('home',{mk:'KR',edit:0,ses:''});
 const ix=(i,u)=>S[i]?`${esc(S[i].name)} ${p(chg(S[i],1),u||'%',2)}`:'';
 /* TOP 30 과 관심종목의 최근 공시 */
 export const filings=n=>{const ids=new Set([...(scan.KR?.rows.filter(r=>r.rk&&r.rk<=30).map(r=>r.id)??[]),...store().groups.flatMap(g=>g.items).map(i=>i.id)]),x=[...ids].flatMap(i=>(F.corps?.[i]?.filings??[]).map(f=>({...f,i}))).sort((a,b)=>b.d.localeCompare(a.d)||b.u.localeCompare(a.u)).slice(0,n);return x.length?`<ul class="nw">${x.map(f=>`<li>${link(f.i)} <a href="${esc(f.u)}" target="_blank" rel="noopener">${esc(f.t)}</a><small>${sd(f.d)}, ${esc(f.by)}</small></li>`).join('')}</ul>`:''};
-const B={brief:()=>briefBox(ses())+copyBox(),focus:()=>focusBox(true)+'<h3>이번 주 가설을 가를 발표</h3>'+keyBox(),hyps:()=>hypBox(),picks:()=>pickBox(),find:()=>findBox(),
+const B={brief:()=>briefBox(ses())+copyBox(),focus:()=>focusBox(true)+'<h3>이번 주 가설을 가를 발표</h3>'+keyBox(),hyps:()=>hypBox(),picks:()=>pickBox(),todo:()=>todoBox(),find:()=>findBox(),
  sum(){const k=scan.KR,u=scan.US,L=[];if(k){const s=[...k.secs].sort((a,b)=>b.x[1]-a.x[1]);L.push(['한국',`${ix('^KS11')}, ${ix('^KQ11')}. 오른 종목 ${k.breadth.up}개, 내린 종목 ${k.breadth.dn}개(${k.n}개 중). 하루 기준 가장 강한 섹터는 <a href="${secHref('KR',s[0].name)}">${esc(s[0].name)}</a> (시장 대비 ${p(s[0].x[1],'%p')}), 가장 약한 섹터는 <a href="${secHref('KR',s.at(-1).name)}">${esc(s.at(-1).name)}</a> (${p(s.at(-1).x[1],'%p')}).`,'f'])}
   if(u){const s=[...u.secs].sort((a,b)=>b.x[1]-a.x[1]);L.push(['미국',`${ix('^GSPC')}, ${ix('^IXIC')}, ${ix('^SOX')}. S&amp;P 500 종목 가운데 ${u.breadth.up}개가 오르고 ${u.breadth.dn}개가 내렸습니다. 강한 섹터는 <a href="${secHref('US',s[0].name)}">${esc(s[0].name)}</a>.`,'f'])}
   const y=S.UST10Y,w=S['KRW=X'],t=S.TIPS10Y&&chg(S.TIPS10Y,5),bei=S.BEI10Y&&chg(S.BEI10Y,5);L.push(['매크로',`미국 10년 금리 ${last(y).toFixed(2)}% (5일 ${p(chg(y,5),'bp',0)}), 원/달러 ${last(w).toLocaleString('ko-KR',{maximumFractionDigits:1})}원 (5일 ${p(chg(w,5))}), ${ix('CL=F')}. <a href="#macro">매크로 보기</a>`,'f']);

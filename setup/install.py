@@ -31,11 +31,13 @@ def main():
     shutil.rmtree(OLD, ignore_errors=True)
     if run(PY, "-c", "from desk import db, jobs; db.init(); jobs.seed()", cwd=APP).returncode: bye("자료 폴더를 준비하지 못했습니다.")
     if run(PY, "-c", "import tkinter", stderr=subprocess.DEVNULL).returncode: print("  [주의] 이 파이썬에는 창 기능(tkinter)이 없어 키 파일을 고르는 창이 열리지 않습니다. python.org 의 파이썬으로 다시 설치하세요.")
+    x = sorted(HERE.glob("*.xlsx"))      # 같은 폴더에 내 종목 정리 엑셀이 있으면 함께 넣는다. 실패해도 설치는 계속한다
+    if x: print("  종목 정리 엑셀을 읽습니다"); run(PY, "-X", "utf8", "-m", "desk.facts", *x, cwd=APP, env=os.environ | dict(THESIS_HOME=str(HOME))).returncode and print("  엑셀은 넣지 못했습니다. '기업 리서치 > 내 엑셀 가져오기'에서 다시 넣으세요.")
     say(5, "바탕화면에 'Market Screener' 아이콘을 만듭니다")
     if os.name == "nt":
         q = lambda x: "'" + str(x).replace("'", "''") + "'"
         ps = f"$d=[Environment]::GetFolderPath('Desktop');$n=Join-Path $d 'Market Screener.lnk';$o=Join-Path $d 'Thesis Desk.lnk';if((Test-Path $o) -and -not (Test-Path $n)){{Rename-Item $o 'Market Screener.lnk'}};$s=(New-Object -ComObject WScript.Shell).CreateShortcut($n);$s.TargetPath={q(PYW)};$s.Arguments='-m desk.app';$s.WorkingDirectory={q(APP)};$s.IconLocation={q(APP / 'setup/desk.ico')};$s.Description='Market Screener 개인용';$s.Save()"
         if run("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps).returncode: print(f"  아이콘을 만들지 못했습니다. {APP} 폴더의 setup\\start.bat 을 더블클릭해도 열립니다.")
     if "--no-start" not in sys.argv: say(6, "프로그램을 엽니다"); subprocess.Popen([str(PYW), "-m", "desk.app"], cwd=APP)
-    print("\n설치가 끝났습니다. 다음부터는 바탕화면의 'Thesis Desk' 아이콘을 더블클릭하세요.\n이 폴더(설치 파일)는 지워도 됩니다.")
+    print("\n설치가 끝났습니다. 다음부터는 바탕화면의 'Market Screener' 아이콘을 더블클릭하세요.\n이 폴더(설치 파일)는 지워도 됩니다.")
 if __name__ == "__main__": main()

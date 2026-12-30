@@ -1,7 +1,7 @@
 """키움 REST API 조회 전용 연결. ALLOWED 밖의 API(주문·계좌·잔고)는 부를 수 없다. 토큰은 메모리에만 두고 끝날 때 폐기한다."""
 import datetime as D, json, os, re, ssl, time, urllib.error, urllib.request
 HOST = os.getenv("THESIS_KIWOOM_TEST") if (os.getenv("THESIS_KIWOOM_TEST") or "").startswith("http://127.0.0.1:") else "https://api.kiwoom.com"      # 시험용 가짜 서버는 이 PC 안 주소만 허용
-ALLOWED = {"au10001": "/oauth2/token", "au10002": "/oauth2/revoke", "ka10059": "/api/dostk/stkinfo", "ka10066": "/api/dostk/mrkcond", "ka10099": "/api/dostk/stkinfo", "ka10101": "/api/dostk/stkinfo", "ka20002": "/api/dostk/sect", "ka10051": "/api/dostk/sect", "ka90013": "/api/dostk/mrkcond"}
+ALLOWED = {"au10001": "/oauth2/token", "au10002": "/oauth2/revoke", "ka10059": "/api/dostk/stkinfo", "ka10066": "/api/dostk/mrkcond", "ka10099": "/api/dostk/stkinfo", "ka10101": "/api/dostk/stkinfo", "ka20002": "/api/dostk/sect", "ka10051": "/api/dostk/sect", "ka90013": "/api/dostk/mrkcond", "ka10014": "/api/dostk/shsa", "ka20068": "/api/dostk/slb", "ka10013": "/api/dostk/stkinfo"}
 KST = D.timezone(D.timedelta(hours=9))
 F59 = dict(ind="ind_invsr", frg="frgnr_invsr", org="orgn", fin="fnnc_invt", ins="insrnc", trust="invtrt", etcf="etc_fnnc", bank="bank", pen="penfnd_etc", pef="samo_fund", natn="natn", corp="etc_corp", natfor="natfor")
 F51 = dict(ind="ind_netprps", frg="frgnr_netprps", org="orgn_netprps", fin="sc_netprps", ins="insrnc_netprps", trust="invtrt_netprps", etcf="jnsinkm_netprps", bank="bank_netprps", pen="endw_netprps", pef="samo_fund_netprps", natn="natn_netprps", corp="etc_corp_netprps", natfor="native_trmt_frgnr_netprps")

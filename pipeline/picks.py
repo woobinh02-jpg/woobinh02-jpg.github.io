@@ -16,7 +16,7 @@ def score(x, now, info, topic, mine, fb, liq=lambda i: None):
     if t and t.get("x"): s["rep"] = min(100, t["x"] * 25); t["x"] >= 1.8 and why.append(f"{sec} 관련 사건이 평소의 {t['x']}배")
     s["src"] = min(100, 35 * len(x["src"])) if not x.get("day") else 80; len(x["src"]) >= 3 and why.append(f"매체 {len(x['src'])}곳이 따로 보도")
     q = i and liq(i)
-    if q: s["liq"] = max(0, min(100, (math.log10(q) - 9) * 40)); q >= 1e11 and why.append("거래가 많은 종목(20일 평균 " + f"{q / 1e8:,.0f}억 원)")
+    if q: s["liq"] = max(0, min(100, (math.log10(q) - 9) * 40)); q >= 1e11 and why.append("거래가 많은 종목(20일 평균 " + (f"{q / 1e12:,.1f}조 원)" if q >= 1e12 else f"{q / 1e8:,.0f}억 원)"))
     m = i in mine[1] or sec in mine[0]; s["mine"] = 100 if m else 0; m and why.append("관심목록에 있는 " + ("종목" if i in mine[1] else "업종"))
     v = sum(s.get(k, 0) * w for k, w in W.items() if k in s) / sum(w for k, w in W.items() if k in s); f = 1 - .12 * min(4, fb.get("k:" + x["kind"], 0)) - .12 * min(4, fb.get("s:" + str(sec), 0)); v *= max(.4, f)
     a = ANTI.get(x["kind"], "제목만으로는 사실과 전망이 섞여 있을 수 있어 원문 확인이 필요합니다."); p = r and r.get("pre")
@@ -27,7 +27,7 @@ def pick(I, T, H, now, info, name, mine=((), ()), fb=None, seen=(), n=5, liq=lam
     """I: 사건, T: 주제 집계, H: 가설, seen: 이미 보낸 사건. 업종마다 두 건, 종류마다 두 건까지만"""
     tp = {e["k"]: e for e in (T or {}).get("list", []) if e["t"] == "s"}; ts = int(now.timestamp()); C = []
     for x in I:
-        if x["id"] in seen or x.get("cancel") and not x["ids"] or x["kind"] in ("기타", "시황") and len(x["src"]) < 3 and not x["ids"]: continue
+        if x["id"] in seen or x.get("cancel") and not x["ids"] or x["kind"] in ("기타", "시황") and len(x["src"]) < (2 if x["ids"] else 3): continue
         if ts - (x.get("at1") or x["at"]) > 40 * 3600: continue
         v, s, why, a, sec, d = score(x, ts, info, tp, mine, fb or {}, liq)
         if v < 38 or not why and v < 50: continue

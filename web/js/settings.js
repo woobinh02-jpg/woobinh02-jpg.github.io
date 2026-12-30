@@ -1,8 +1,8 @@
 /* 설정: 알림 조건, 산식, 벤치마크, 상단 지표, 백업 */
-import {dataBox,tgBox,wireLib,loadTg,tgPoll} from './lib.js';import {$,$$,esc,S,L,last,today} from './core.js';
+import {dataBox,tgBox,wireLib,loadTg,tgPoll,moreBox} from './lib.js';import {$,$$,esc,S,L,last,today} from './core.js';
 import {scan,row,nameOf,BENCH,status,find} from './data.js';
 import {store,save,dump,validate,merge,restore,undo,hasPrev,newId,blank,saveFailed,addGroup,addTo,tally} from './store.js';
-import {LOCAL,settled} from './local.js';import {adminHtml,afterAdmin} from './admin.js';
+import {LOCAL,REMOTE,settled} from './local.js';import {adminHtml,afterAdmin} from './admin.js';
 import {p,box,empty,link,sel,STN} from './ui.js';
 import {FIELDS,test} from './scan.js';
 import {infoOf} from './watch.js';
@@ -16,7 +16,7 @@ const cmp=c=>`<div class="scroll"><table class="grid" style="width:auto"><thead>
 export const settingsPage={title:'설정',tab:'settings',
  html(){const s=store(),M=scan.model?.model??[],w=s.weights,sum=M.reduce((a,m)=>a+ +(w[m.key]??m.pts),0),P=scan.model?.stage;
   return `<div class="pt"><h1>설정</h1><span class="fine">${LOCAL?'내 PC에만 저장됩니다.':'이 브라우저에만 저장됩니다.'}</span></div>${saveFailed?empty('저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.','fail'):''}
-  ${dataBox()}${LOCAL?`<div id="adm" data-admin>${adminHtml()}</div>${tgBox()}`:''}
+  ${dataBox()}${LOCAL&&!REMOTE?moreBox():''}${LOCAL?`<div id="adm" data-admin>${adminHtml()}</div>${tgBox()}`:''}
   ${box(LOCAL?'예전 사이트 기록 가져오기와 JSON 내보내기':'백업과 복원',`${LOCAL?'<p>예전 공개 사이트의 설정 → 백업과 복원 → 전체 백업(JSON)으로 받은 파일을 여기서 고르세요. 넣기 전에 개수를 보여 줍니다.</p>':'<p>관심목록·가설·매매 기록은 이 브라우저에만 있습니다. 브라우저 자료를 지우거나 다른 기기로 옮기면 사라지므로 파일로 내려받아 두세요. 백업에는 관심그룹과 메모, 가설, 매매 기록, 월별 메모, 재료, 알림 조건, 저장한 조건과 비교, 벤치마크, 상단 지표, 내 산식, 열 선택, 화면 색 설정이 들어갑니다.</p>'}<div class="ctl"><button class="btn pr" data-bk>전체 백업(JSON)</button><label class="btn">백업 불러오기<input type="file" id="imp" accept=".json,application/json" hidden></label><button class="btn" data-wcsv>관심목록 CSV</button><label class="btn">관심목록 CSV 가져오기<input type="file" id="wimp" accept=".csv" hidden></label>${hasPrev()?'<button class="btn" data-undo>불러오기 전으로 되돌리기</button>':''}</div><div id="impr"></div>`)}
   ${box('알림 조건',`<p>사이트를 열 때 조건에 걸린 항목을 홈에 보여 줍니다. 휴대폰이나 메일로 보내는 알림은 서버가 필요해 아직 없습니다.</p>${s.alerts.length?`<ul class="plain">${s.alerts.map(a=>`<li>${a.id0==='*'?'관심종목 전체':esc(nameOf(a.id0))}: ${esc(AF.find(f=>f[0]===a.k)?.[1])} ${a.x!==''&&a.x!=null?`${a.x} ${a.op==='>='?'이상':'이하'}`:''} <button class="lk" data-adel="${a.id}">삭제</button></li>`).join('')}</ul>`:''}<form class="ctl" id="af"><select name="id0" aria-label="대상"><option value="*">관심종목 전체</option>${[...new Set(s.groups.flatMap(g=>g.items).map(i=>i.id))].map(i=>`<option value="${esc(i)}">${esc(nameOf(i))}</option>`).join('')}</select><select name="k" aria-label="조건">${AF.map(f=>`<option value="${f[0]}">${f[1]}</option>`).join('')}</select><select name="op" aria-label="비교"><option value=">=">이상</option><option value="<=">이하</option></select><input name="x" type="number" step="any" placeholder="값(필요할 때)" aria-label="값"><button class="btn">추가</button></form>`)}
   ${box('기본 벤치마크와 상단 지표',`<div class="ctl">${sel('set.bKR',s.bench.KR,BENCH.filter(b=>S[b[0]]),'한국')}${sel('set.bUS',s.bench.US,BENCH.filter(b=>S[b[0]]),'미국')}${sel('set.top',s.topN,[[10,'TOP 10'],[20,'TOP 20'],[30,'TOP 30'],[50,'TOP 50']],'TOP STOCK 범위')}</div><p class="fine">신규 등장, 유지율, 연속 일수는 날짜별 기록과 맞추기 위해 항상 TOP 30 기준입니다. 벤치마크를 바꿔도 공식 순위와 이미 쓴 가설의 기준은 그대로입니다.</p><div class="cks">${['^KS11','^KQ11','^GSPC','^IXIC','^NDX','^SOX','^RUT','^VIX','KRW=X','DX-Y.NYB','UST2Y','UST10Y','KR3Y','CL=F','GC=F','HG=F','BTC-USD'].filter(i=>S[i]).map(i=>`<label><input type="checkbox" data-tape="${i}" ${s.tape.includes(i)?'checked':''}> ${esc(S[i].name)}</label>`).join('')}</div>`)}
