@@ -4,4 +4,5 @@ __pycache__/
 web/data/scan/*
 !web/data/scan/hist/
 web/data/dart_all.json
+web/data/dart_fin.json
 node_modules/

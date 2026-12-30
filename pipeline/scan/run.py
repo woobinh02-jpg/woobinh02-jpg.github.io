@@ -5,43 +5,53 @@ import numpy as np
 from concurrent.futures import ThreadPoolExecutor
 from . import source as S, stage as ST, shares as SH
 from .build import Market, load, HZ, TOP, f1
-from .score import MODEL, CORE, MIN_COVER, VERSION
+from .score import MODEL, CORE, MIN_VAL, MIN_COVER, VERSION
 warnings.filterwarnings("ignore"); OUT = S.ROOT / "web/data/scan"; KEEP = S.CACHE / "out"; RECON = 120
 def put(p, o): p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(o, ensure_ascii=False, separators=(",", ":"), allow_nan=False))
 code = lambda i: i.replace(".KS", "").replace(".KQ", "").replace(".", "-").lower()
 COLS = ["id", "rk", "sc", "g", "k", "cv", "c", "r1", "r5", "r20", "val", "vr", "vk", "mx20", "sx20", "st", "sn", "bo", "fresh", "role"]
 def collect(mk, rows):
-    ids = [r["id"] for r in rows] + [S.BENCH[mk]]; last, live, at = S.market_clock(mk); px = {i: S.read(i) for i in ids}; has = lambda d: sum(bool(p) and d in p["b"] for p in px.values()) / len(ids)
+    ids = [r["id"] for r in rows] + [S.BENCH[mk]]; last, live, at = S.market_clock(mk); px = {i: S.read(i) for i in ids}; has = lambda d: sum(bool(p) and d in p["b"] for p in px.values()) / max(1, sum(map(bool, px.values())))
     bad = []; days = sorted({d for p in px.values() if p for d in p["b"]})
-    if not days or (not live and has(last) < .9) or (live and (D.date.fromisoformat(last) - D.date.fromisoformat(days[-1])).days > 0 and time.time() - max(p["at"] for p in px.values() if p) > 6 * 3600):
-        bad = S.update(ids); px = {i: S.read(i) for i in ids}
+    lack = [i for i in ids if not px[i] and not S.missing(i)]; old = lambda i: time.time() - px[i]["at"]
+    if lack and len(lack) < len(ids): bad = S.update(lack); px |= {i: S.read(i) for i in lack}
+    if not days or (live and (D.date.fromisoformat(last) - D.date.fromisoformat(days[-1])).days > 0 and time.time() - max(p["at"] for p in px.values() if p) > 6 * 3600):
+        bad += S.update(ids); px = {i: S.read(i) for i in ids}
+    if not live:                                             # 마지막 거래일이 빠진 종목만 다시 받는다(2시간 반에 한 번)
+        late = [i for i in ids if px[i] and last not in px[i]["b"] and old(i) > 9000]
+        if late: bad += S.update(late); px |= {i: S.read(i) for i in late}
     prov = None
     if has(last) < .5:                                       # 확정 일봉이 아직 없으면 잠정 봉을 덧붙인다(저장소에는 넣지 않음)
-        m = json.loads(S.http(f"https://query1.finance.yahoo.com/v8/finance/chart/{S.P.quote(S.BENCH[mk])}?range=1d&interval=1d"))["chart"]["result"][0]["meta"]; b = px[S.BENCH[mk]]["b"]; p = m["regularMarketPrice"]; new = {}
+        m = json.loads(S.http(f"https://query1.finance.yahoo.com/v8/finance/chart/{S.P.quote(S.BENCH[mk])}?range=1d&interval=1d"))["chart"]["result"][0]["meta"]; b = px[S.BENCH[mk]]["b"]; p = m["regularMarketPrice"]; keep = S.CACHE / f"prov-{mk}.json"; old = json.loads(keep.read_text()) if keep.exists() else {}; new = old["b"] if not live and old.get("d") == last and not old["live"] else {}
         def one(i):
             for k in range(2):
                 try: x = S.provisional(i, last, live); break
                 except Exception: x = None; time.sleep(1 + k)
             if x: new[i] = x
-        with ThreadPoolExecutor(6) as ex: list(ex.map(one, ids[:-1]))
-        if len(new) >= .7 * len(rows):
-            for i, x in new.items(): px[i]["b"][last] = x
+        if not new:                                          # 마감 뒤에는 값이 바뀌지 않으므로 한 번만 받는다
+            with ThreadPoolExecutor(8) as ex: list(ex.map(one, [i for i in ids[:-1] if px[i]]))
+            keep.write_text(json.dumps(dict(d=last, live=live, b=new)))
+        if len(new) >= .7 * sum(bool(px[r["id"]]) for r in rows):
+            for i, x in new.items():
+                if px.get(i): px[i]["b"][last] = x
             b[last] = [p, p, p, p, 1]; prov = "live" if live else "late"
         else: print(mk, "잠정 봉이 부족해 직전 확정일로 계산", len(new))
     return px, prov, at, bad
+def slim(r): return r if r["ok"] else {k: v for k, v in r.items() if v is not None and v != [] and not (k == "k")}
+FULL = 200
 def snapshot(M, t, rows, meta, kind, **kw):
     R = [M.row(t, j) for j in range(len(rows))]; R.sort(key=lambda r: (r["rk"] is None, r["rk"] or 0, -(r["sc"] or 0)))
-    return dict(mk=M.mk, d=M.days[t], kind=kind, ver=VERSION, at=int(time.time()), top=TOP, uni=meta["uni"], n=len(rows), ok=int(M.ok[t].sum()), bench=dict(id=S.BENCH[M.mk], c=f1(M.B[t]), **{f"r{n}": f1((M.B[t] / M.B[t - n] - 1) * 100) for n in (1, 5, 20, 60)}), breadth=M.breadth(t), turn=M.turnover(t), secs=[{k: v for k, v in z.items() if k not in ("log",)} for z in M.sectors(t)], cols=COLS, rows=[[r[c] for c in COLS] for r in R if r["sc"] is not None], **kw)
+    return dict(mk=M.mk, d=M.days[t], kind=kind, ver=VERSION, at=int(time.time()), top=TOP, uni=meta["uni"], n=len(rows), ok=int(M.ok[t].sum()), bench=dict(id=S.BENCH[M.mk], c=f1(M.B[t]), **{f"r{n}": f1((M.B[t] / M.B[t - n] - 1) * 100) for n in (1, 5, 20, 60)}), breadth=M.breadth(t), turn=M.turnover(t), secs=[{k: v for k, v in z.items() if k not in ("log",)} for z in M.sectors(t)], cols=COLS, rows=[[r[c] for c in COLS] for r in R if r["sc"] is not None and (len(rows) < 1000 or (r["rk"] or 9999) <= FULL or r["st"] in (1, 2) and r["rk"])], rest=[[r["id"], r["rk"], r["sc"], r["st"]] for r in R if len(rows) >= 1000 and r["rk"] and r["rk"] > FULL and r["st"] not in (1, 2)], **kw)
 def build(mk):
-    t0 = time.time(); rows, uni = S.universe(mk); px, prov, at, bad = collect(mk, rows); sh = SH.load()
+    t0 = time.time(); rows, uni = S.universe(mk); px, prov, at, bad = collect(mk, rows); sh = SH.load(); nodata = [r["id"] for r in rows if not px[r["id"]]]; rows = [r for r in rows if px[r["id"]]]
     for r in rows: r["first"] = (px[r["id"]] or {}).get("meta", {}).get("first")
-    days, A, B, N = load(rows, 0, {k: v["b"] for k, v in px.items() if v}, px[S.BENCH[mk]]["b"], {k: v["n"] for k, v in sh.items()}); M = Market(mk, rows, days, A, B, N); T = len(days) - 1; fin = T - (1 if prov else 0)
+    days, A, B, N = load(rows, 0, {k: v["b"] for k, v in px.items() if v}, px[S.BENCH[mk]]["b"], {k: v["n"] for k, v in sh.items() if v.get("n")}); M = Market(mk, rows, days, A, B, N); T = len(days) - 1; fin = T - (1 if prov else 0)
     n_ok = int((~np.isnan(M.C[T])).sum())
     if n_ok < .7 * len(rows): raise RuntimeError(f"{mk} 유효 종목 {n_ok}/{len(rows)}")
     meta = dict(uni=uni); R = [M.row(T, j) for j in range(len(rows))]; R.sort(key=lambda r: (r["rk"] is None, r["rk"] or 0, -(r["sc"] or 0))); names = {r["id"]: r["name"] for r in rows}
     hb = [M.breadth(t) | dict(d=days[t]) for t in range(max(1, T - 119), T + 1)]
-    latest = dict(mk=mk, ver=VERSION, at=int(time.time()), px_at=at, d=days[T], prev=days[T - 1], prov=prov, fin=days[fin], uni=uni, n=len(rows), valid=n_ok, ok=int(M.ok[T].sum()), mcap=int(np.isfinite(M.f["mcap"][T]).sum()), failed=[x[0] for x in bad], top=TOP, bench=dict(id=S.BENCH[mk], c=f1(B[T]), **{f"r{n}": f1((B[T] / B[T - n] - 1) * 100) for n in (1, 5, 20, 60, 120)}),
-                  breadth=M.breadth(T), turn=M.turnover(T), secs=[dict(z, ix=[f1(x) for x in M.sidx[max(0, T - 259):T + 1, k]]) for k, z in enumerate(M.sectors(T))], hb=hb, rows=R)
+    latest = dict(mk=mk, ver=VERSION, at=int(time.time()), px_at=at, d=days[T], prev=days[T - 1], prov=prov, fin=days[fin], uni=uni, n=len(rows), valid=n_ok, ok=int(M.ok[T].sum()), mcap=int(np.isfinite(M.f["mcap"][T]).sum()), failed=[x[0] for x in bad][:50], nodata=len(nodata), minval=MIN_VAL[mk], top=TOP, bench=dict(id=S.BENCH[mk], c=f1(B[T]), **{f"r{n}": f1((B[T] / B[T - n] - 1) * 100) for n in (1, 5, 20, 60, 120)}),
+                  breadth=M.breadth(T), turn=M.turnover(T), secs=[dict(z, ix=[f1(x) for x in M.sidx[max(0, T - 259):T + 1, k]]) for z in M.sectors(T) for k in [z["ix"]]], hb=hb, rows=[slim(r) for r in R])
     put(OUT / f"latest-{mk}.json", latest)
     put(OUT / f"detail-{mk}.json", dict(d=days[T], ver=VERSION, k={r["id"]: M.detail(T, j) for j, r in enumerate(rows) if np.isfinite(M.total[T, j])}))
     d0 = max(0, T - 483); put(OUT / f"days-{mk}.json", dict(d=days[d0:], b=[f1(x) for x in B[d0:]], prov=bool(prov)))
@@ -69,11 +79,11 @@ def build(mk):
         idx.append([days[t], "saved" if days[t] in saved else "recon"])
     put(OUT / f"dates-{mk}.json", sorted(idx + [[d, "saved"] for d in saved if d < idx[0][0]])); put(OUT / f"study-{mk}.json", M.study()); put(OUT / f"monthly-{mk}.json", M.monthly())
     KEEP.mkdir(parents=True, exist_ok=True); shutil.copytree(OUT, KEEP, dirs_exist_ok=True, ignore=shutil.ignore_patterns("hist"))
-    print(mk, days[T], prov or "확정", f"유효 {n_ok}/{len(rows)}, 정식 {latest['ok']}, 시총 {latest['mcap']}, 실패 {len(bad)}, {time.time() - t0:.0f}초")
+    print(mk, days[T], prov or "확정", f"유효 {n_ok}/{len(rows)}, 자료 없음 {len(nodata)} {nodata[:5]}, 정식 {latest['ok']}, 시총 {latest['mcap']}, 실패 {len(bad)}, {time.time() - t0:.0f}초")
 def main():
     if KEEP.exists(): shutil.copytree(KEEP, OUT, dirs_exist_ok=True)      # 이번에 실패하면 직전 정상 결과가 그대로 나간다
     put(OUT / "model.json", dict(ver=VERSION, top=TOP, core=CORE, min_cover=MIN_COVER, model=[dict(key=a, name=b, pts=c, vars=[dict(k=k, w=w, name=n, unit=u) for k, w, n, u in v]) for a, b, c, v in MODEL], stage=ST.PARAM, names=ST.NAMES)); err = 0
-    for mk in (sys.argv[1:] or ["KR", "US"]):
+    for mk in ([a for a in sys.argv[1:] if a in ("KR", "US")] or ["KR", "US"]):
         try: build(mk)
         except Exception as e:
             err += 1; print(mk, "실패, 직전 결과 유지:", type(e).__name__, e)

@@ -37,7 +37,9 @@ def main():
     for f, a in ((kr, ids if full else miss), (us, S.universe("US")[0] if full else [])):
         try: new |= f(a)
         except Exception as e: print("주식 수 실패", f.__name__, type(e).__name__)
+    if os.getenv("DART_API_KEY"):
+        for i in ids if full else miss: new.setdefault(i, old.get(i) if (old.get(i) or {}).get("n") else dict(n=None))      # 보고서가 없는 회사는 다음 주에 다시 확인
     for v in new.values(): v["at"] = str(D.date.today())
     if new: OUT.parent.mkdir(exist_ok=True); OUT.write_text(json.dumps(dict(sorted((old | new).items())), ensure_ascii=False, indent=0))
-    print("주식 수", len(new), "한국", sum(k.endswith((".KS", ".KQ")) for k in new))
+    print("주식 수", sum(bool(v.get("n")) for v in new.values()), "한국", sum(k.endswith((".KS", ".KQ")) for k in new))
 if __name__ == "__main__": main()

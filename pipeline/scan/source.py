@@ -1,6 +1,7 @@
 """종목군과 일별 시세 저장소.  .cache/px/<티커>.json 에 모아 두고 최근 구간만 덧붙인다(저장소에는 올리지 않는다)."""
-import csv, io, json, pathlib, re, time, datetime as D, urllib.request as U, urllib.parse as P
+import csv, io, json, pathlib, re, time, datetime as D, urllib.error, urllib.request as U, urllib.parse as P
 from concurrent.futures import ThreadPoolExecutor
+from . import ksic
 ROOT = pathlib.Path(__file__).parents[2]; CACHE = ROOT / ".cache"; PX = CACHE / "px"
 SECTOR_US = {"Information Technology": "정보기술", "Communication Services": "커뮤니케이션", "Consumer Discretionary": "경기소비재", "Consumer Staples": "필수소비재", "Financials": "금융", "Industrials": "산업재",
              "Health Care": "헬스케어", "Energy": "에너지", "Materials": "소재", "Utilities": "유틸리티", "Real Estate": "부동산"}
@@ -13,7 +14,11 @@ def universe(mk):
         for line in (ROOT / "pipeline/scan/universe_kr.txt").read_text(encoding="utf-8").splitlines():
             m = re.match(r"\[(.+?)\] (.+)", line)
             if m: out += [dict(id=x.split(" ", 1)[0], name=x.split(" ", 1)[1], sector=m[1], exch="KOSPI" if x.split(" ", 1)[0].endswith("KS") else "KOSDAQ") for x in m[2].split(", ")]
-        return out, "직접 고른 국내 종목군(임시, 공식 지수 편입 목록 아님)"
+        f = ROOT / "pipeline/data/listed.json"; have = {r["id"][:6] for r in out}
+        if f.exists():                                         # 나머지 상장사 전부. 섹터는 DART 업종코드로 나눈다
+            for c, v in json.loads(f.read_text()).items():
+                if v["m"] in "YK" and c not in have: out.append(dict(id=c + (".KS" if v["m"] == "Y" else ".KQ"), name=v["n"], sector=ksic.sector(v["i"], v["n"]), exch="KOSPI" if v["m"] == "Y" else "KOSDAQ"))
+        return out, "국내 상장사 전체(DART 기준, 코스피·코스닥 보통주)"
     f = CACHE / "sp500.csv"
     try:
         t = http("https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv").decode(); assert t.count("\n") > 400; f.parent.mkdir(exist_ok=True); f.write_text(t)
@@ -31,7 +36,9 @@ def bars(t, rng):
         if v == 0 and d == day(m["regularMarketTime"]): continue                                       # 당일 거래량이 아직 안 들어온 상태
         out[d] = [round(x, 4) for x in (o, h, l, c)] + [int(v)]
     return out, dict(name=m.get("longName") or m.get("shortName"), first=day(m["firstTradeDate"]) if m.get("firstTradeDate") else None, type=m.get("instrumentType"))
-def update(ids, full="2y", workers=6):
+def missing(t):
+    f = PX / (re.sub(r"[^A-Za-z0-9.-]", "_", t) + ".miss"); return f.exists() and time.time() - f.stat().st_mtime < 5 * 86400
+def update(ids, full="2y", workers=8):
     """증분 갱신. 겹치는 구간의 종가가 달라졌으면(액면분할 등) 전체를 다시 받는다."""
     PX.mkdir(parents=True, exist_ok=True); bad = []
     def one(t):
@@ -44,9 +51,13 @@ def update(ids, full="2y", workers=6):
                     else: b, meta = bars(t, full)
                 else: b, meta = bars(t, full)
                 keep = sorted(b)[-520:]; f.write_text(json.dumps(dict(t=t, meta=meta, at=int(time.time()), b={d: b[d] for d in keep}), separators=(",", ":"))); return
+            except urllib.error.HTTPError as e:
+                err = e
+                if e.code == 404: f.with_suffix("").with_name(f.name[:-5] + ".miss").touch(); break      # 출처에 없는 종목. 5일 뒤 다시 확인
+                time.sleep(4 * (k + 1))
             except Exception as e: err = e; time.sleep(2 * (k + 1))
         bad.append((t, str(err)[:80]))
-    with ThreadPoolExecutor(workers) as ex: list(ex.map(one, ids))
+    with ThreadPoolExecutor(workers) as ex: list(ex.map(one, [i for i in ids if not missing(i)]))
     return bad
 def read(t):
     f = PX / (re.sub(r"[^A-Za-z0-9.-]", "_", t) + ".json"); return json.loads(f.read_text()) if f.exists() else None

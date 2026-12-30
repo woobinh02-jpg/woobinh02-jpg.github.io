@@ -1,11 +1,13 @@
 /* 데이터 불러오기. 첫 화면에 필요한 것만 먼저 받고 상세·과거 기록은 필요할 때 받는다 */
-import {S,L,G,setData,code} from './core.js';
+import {S,L,G,F,setData,code} from './core.js';
+/* 분기 실적은 용량이 커서 종목·섹터 상세를 열 때만 받는다 */
+export async function ensureFin(){if(F.finAll)return;const d=await get('dart_fin.json').catch(()=>null);if(!d)return;for(const i in d){const c=F.corps[i]??={filings:[],insider:0,fin:[]};if(!c.fin.length)c.fin=d[i].q;c.eq=d[i].eq}F.finAll=true}
 export const scan={KR:null,US:null,model:null,err:{}};
 export let status={at:0,failed:[],error:null};
 const cache=new Map();
 export const get=(p,fresh)=>{if(!fresh&&cache.has(p))return cache.get(p);const q=fetch('data/'+p,{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error(p+' '+r.status);return r.json()});cache.set(p,q);q.catch(()=>cache.delete(p));return q};
 export async function loadBase(){
-  const n=['series','hypotheses','news','config','econ','calendar','dart'],[a,h,nw,c,e,k,f]=await Promise.all(n.map(x=>get(x+'.json',true))),da=await get('dart_all.json',true).catch(()=>null);if(da)for(const i of new Set([...Object.keys(da.fil),...Object.keys(da.fin)])){const c=f.corps[i]??={filings:[],insider:0,fin:[]};if(!c.filings.length)c.filings=da.fil[i]??[];if(!c.fin.length)c.fin=da.fin[i]?.q??[];c.eq=da.fin[i]?.eq??null}f.all=!!da;
+  const n=['series','hypotheses','news','config','econ','calendar','dart'],[a,h,nw,c,e,k,f]=await Promise.all(n.map(x=>get(x+'.json',true))),da=await get('dart_all.json',true).catch(()=>null);if(da)for(const i in da.fil){const c=f.corps[i]??={filings:[],insider:0,fin:[]};if(!c.filings.length)c.filings=da.fil[i]}
   setData({S:Object.fromEntries(a.series.map(s=>[s.id,s])),L:a.series,H:h,N:nw,G:c,E:e,K:k,F:f,meta:a});status={...status,at:a.at,failed:a.failed,error:null};return a}
 export async function loadScan(){const was=['KR','US'].map(m=>scan[m]?.at).join();
   scan.model=await get('scan/model.json',true).catch(()=>null);

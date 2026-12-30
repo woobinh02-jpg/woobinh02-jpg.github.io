@@ -54,16 +54,20 @@ def market(T=300, N=40, seed=1, cut=None):
     return rows, days[:k], A[:, :k].copy(), B[:k], g.uniform(1e6, 1e9, N)
 class Whole(unittest.TestCase):
     @classmethod
-    def setUpClass(c): c.M = build.Market("KR", *market())
+    def setUpClass(c): c.M = build.Market("KR", *market(), minval=0)
     def test_rank_order(s):
         T = 299; j = np.argsort(s.M.rank[T]); x = s.M.total[T][j][:int(s.M.ok[T].sum())]; s.assertTrue((np.diff(x) <= 1e-9).all()); s.assertEqual(int(np.nanmin(s.M.rank[T])), 1)
     def test_past_unchanged(s):
         """뒤에 날이 더 붙어도 과거의 점수·순위·단계가 바뀌지 않는다"""
-        m = build.Market("KR", *market(cut=280)); np.testing.assert_allclose(m.total[200:], s.M.total[200:280], rtol=1e-9); np.testing.assert_array_equal(m.rank[200:], s.M.rank[200:280]); np.testing.assert_array_equal(m.stage, s.M.stage[:280]); np.testing.assert_array_equal(m.lead[200:], s.M.lead[200:280])
+        m = build.Market("KR", *market(cut=280), minval=0); np.testing.assert_allclose(m.total[200:], s.M.total[200:280], rtol=1e-9); np.testing.assert_array_equal(m.rank[200:], s.M.rank[200:280]); np.testing.assert_array_equal(m.stage, s.M.stage[:280]); np.testing.assert_array_equal(m.lead[200:], s.M.lead[200:280])
     def test_missing_not_zero(s):
-        r, d, A, B, sh = market(); sh = sh.copy(); sh[5] = NAN; A[:, :260, 7] = NAN; m = build.Market("KR", r, d, A, B, sh); x = m.row(299, 5); s.assertLess(x["cv"], 100); s.assertTrue(x["ok"]); s.assertIsNone(x["mc"]); y = m.row(299, 7); s.assertFalse(y["ok"]); s.assertIsNone(y["rk"]); s.assertIn("이력 부족", y["miss"])
+        r, d, A, B, sh = market(); sh = sh.copy(); sh[5] = NAN; A[:, :260, 7] = NAN; m = build.Market("KR", r, d, A, B, sh, minval=0); x = m.row(299, 5); s.assertLess(x["cv"], 100); s.assertTrue(x["ok"]); s.assertIsNone(x["mc"]); y = m.row(299, 7); s.assertFalse(y["ok"]); s.assertIsNone(y["rk"]); s.assertIn("이력 부족", y["miss"])
+    def test_liquidity(s):
+        """거래대금 기준 미달 종목은 순위·백분위·섹터 평균에서 빠지고, 행과 수익률은 남는다"""
+        r, d, A, B, sh = market(); A[4][:, 3] = 1.; m = build.Market("KR", r, d, A, B, sh, minval=1e4); x = m.row(299, 3); s.assertFalse(x["ok"]); s.assertTrue(x["low"]); s.assertIsNone(x["rk"]); s.assertIsNotNone(x["r20"]); s.assertEqual(int(m.ok[299].sum()), 39)
+        A2 = A.copy(); A2[:4, 280:, 3] *= 5; n = build.Market("KR", r, d, A2, B, sh, minval=1e4); np.testing.assert_allclose(n.total[299], m.total[299]); np.testing.assert_allclose(n.sidx[299], m.sidx[299])
     def test_no_down_day(s):
-        r, d, A, B, sh = market(); B = np.linspace(1000, 2000, 300); m = build.Market("KR", r, d, A, B, sh); s.assertTrue(np.isnan(m.f["down"][299]).all()); s.assertTrue(np.isfinite(m.comp["defense"][299]).all())
+        r, d, A, B, sh = market(); B = np.linspace(1000, 2000, 300); m = build.Market("KR", r, d, A, B, sh, minval=0); s.assertTrue(np.isnan(m.f["down"][299]).all()); s.assertTrue(np.isfinite(m.comp["defense"][299]).all())
     def test_after_pending(s):
         a = s.M.after(295, 0); s.assertIsNotNone(a["h"][1]); s.assertIsNone(a["h"][5])
     def test_fresh_unknown_when_short(s): s.assertIsNone(s.M.row(s.M.t0 + 3, 0)["fresh"])

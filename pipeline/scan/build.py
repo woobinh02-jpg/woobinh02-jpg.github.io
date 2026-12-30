@@ -3,7 +3,7 @@ import datetime as D
 import numpy as np
 from . import stage as ST
 from .calc import NAN, lag, roll, pct, rank_desc
-from .score import features, score, grade, MODEL
+from .score import features, score, grade, MODEL, MIN_VAL
 TOP = 30; HZ = (1, 5, 10, 20, 60)
 CAP = {"KR": (10e12, 1e12), "US": (200e9, 10e9)}
 f1 = lambda x, d=2: None if x is None or not np.isfinite(x) else round(float(x), d)
@@ -20,11 +20,11 @@ def load(rows, bench, px, bpx, shares):
     A[0:4][:, ~(A[4] > 0)] = NAN                       # 거래가 없던 날은 값이 없는 것으로 본다
     return days, A, np.array([bpx[d][3] for d in days], float), np.array([shares.get(r["id"], NAN) for r in rows], float)
 class Market:
-    def __init__(s, mk, rows, days, A, B, shares, hist=230):
-        s.mk, s.rows, s.days, s.B = mk, rows, days, B; s.O, s.H, s.L, s.C, s.V = A; s.shares = shares; T, N = s.C.shape
+    def __init__(s, mk, rows, days, A, B, shares, hist=230, minval=None):
+        s.mk, s.rows, s.days, s.B = mk, rows, days, B; s.minval = MIN_VAL[mk] if minval is None else minval; s.O, s.H, s.L, s.C, s.V = A; s.shares = shares; T, N = s.C.shape
         s.secs = sorted({r["sector"] for r in rows}); s.sec = np.array([s.secs.index(r["sector"]) for r in rows]); s.t0 = max(0, T - hist)
         with np.errstate(all="ignore"):
-            s.f = features(s.C, s.H, s.L, s.V, B, s.sec, shares); s.comp, s.total, s.cover, s.P, s.ok = score(s.f, s.t0)
+            s.f = features(s.C, s.H, s.L, s.V, B, s.sec, shares, s.minval); s.comp, s.total, s.cover, s.P, s.ok = score(s.f, s.t0)
             s.sp = np.array([pct(x) for x in s.comp["strength"]]); s.vp = np.array([pct(x) for x in s.comp["value"]])
         s.rank = np.full((T, N), NAN)
         for t in range(s.t0, T):                         # 동점이면 20일 평균 거래대금이 큰 쪽이 앞
@@ -36,7 +36,7 @@ class Market:
         T = len(s.days); S = len(s.secs); r = s.f["r1"]; s.sidx = np.full((T, S), 100.); s.sn = np.zeros((T, S)); val = np.nan_to_num(s.f["val"]); tot = val.sum(1)
         s.share = np.zeros((T, S)); s.lead = np.full((T, S), -1); s.lead_log = [[] for _ in range(S)]
         for k in range(S):
-            j = np.where(s.sec == k)[0]; x = r[:, j]; n = np.sum(~np.isnan(x), 1); s.sn[:, k] = n; m = np.where(n > 0, np.nansum(x, 1) / np.maximum(n, 1), 0); s.sidx[:, k] = 100 * np.cumprod(1 + m / 100)
+            j = np.where(s.sec == k)[0]; x = np.where(np.vstack([s.f["E"][:1], s.f["E"][:-1]])[:, j], r[:, j], NAN); n = np.sum(~np.isnan(x), 1); s.sn[:, k] = n; m = np.where(n > 0, np.nansum(x, 1) / np.maximum(n, 1), 0); s.sidx[:, k] = 100 * np.cumprod(1 + m / 100)
             s.share[:, k] = np.where(tot > 0, val[:, j].sum(1) / np.where(tot > 0, tot, 1) * 100, NAN)
             cur, run, cand = -1, 0, -1                    # 선도주: 섹터 안 점수 1위. 다른 종목이 3거래일 연속 앞서야 바뀐 것으로 본다
             for t in range(s.t0, T):
@@ -49,9 +49,11 @@ class Market:
                         s.lead_log[k].append(dict(d=s.days[t], a=s.rows[cur]["id"], b=s.rows[top]["id"], why=f"점수 {f1(s.total[t, top], 1)} 대 {f1(s.total[t, cur], 1)}, 20일 수익률 {f1(s.f['r20'][t, top], 1)}% 대 {f1(s.f['r20'][t, cur], 1)}%")); cur = top; run = 0; cand = -1
                 else: run = 0; cand = -1
                 s.lead[t, k] = cur
-        b = lambda n: s.B / lag(s.B, n) - 1; s.sx = {n: (s.sidx / lag(s.sidx, n) - 1 - b(n)[:, None]) * 100 for n in (1, 5, 20, 60)}; s.srk = np.array([rank_desc(x) for x in s.sx[20]])
+        b = lambda n: s.B / lag(s.B, n) - 1; s.sx = {n: (s.sidx / lag(s.sidx, n) - 1 - b(n)[:, None]) * 100 for n in (1, 5, 20, 60)}; 
+        for n in s.sx: s.sx[n][s.sn < 3] = NAN          # 거래되는 종목이 3개 미만인 섹터는 비교하지 않는다
+        s.srk = np.array([rank_desc(x) for x in s.sx[20]])
     def sector_state(s, t, k):
-        S = len(s.secs); hi, mid = S * .3, S * .6; rk = s.srk[:, k]; now = rk[t]; rec = rk[max(0, t - 20):t]; old = rk[max(0, t - 60):max(0, t - 20)]; sh = s.share[:, k]; s5, s20 = np.nanmean(sh[max(0, t - 4):t + 1]), np.nanmean(sh[max(0, t - 19):t + 1]); x5 = s.sx[5][t, k]
+        S = max(1, int(np.sum(~np.isnan(s.srk[t])))); hi, mid = S * .3, S * .6; rk = s.srk[:, k]; now = rk[t]; rec = rk[max(0, t - 20):t]; old = rk[max(0, t - 60):max(0, t - 20)]; sh = s.share[:, k]; s5, s20 = np.nanmean(sh[max(0, t - 4):t + 1]), np.nanmean(sh[max(0, t - 19):t + 1]); x5 = s.sx[5][t, k]
         if np.isnan(now) or len(rec) < 20 or np.isnan(rec).any(): return "판정 불가", "20일 순위 기록 부족"
         was = (rec <= hi).any(); why = f"20일 성과 {int(now)}위/{S}, 5일 초과 {x5:+.1f}%p, 거래대금 비중 5일 {s5:.1f}% (20일 평균 {s20:.1f}%)"
         if now <= hi:
@@ -64,9 +66,10 @@ class Market:
     def sectors(s, t):
         o = []; top = s.rank[t] <= TOP
         for k, name in enumerate(s.secs):
-            j = np.where(s.sec == k)[0]; v = s.f["val"][t, j]; r5 = s.f["r5"][t, j]; hi = s.f["hi252"][t, j]; r1 = s.f["r1"][t, j]; st, why = s.sector_state(t, k); g = lambda a: f1(a, 2); vs = np.sort(v[~np.isnan(v)])[::-1]; sh = s.share[:, k]; Tn = s.total[t, j]
+            if np.isnan(s.srk[t, k]): continue
+            j = np.where((s.sec == k) & s.f["E"][t])[0]; v = s.f["val"][t, j]; r5 = s.f["r5"][t, j]; hi = s.f["hi252"][t, j]; r1 = s.f["r1"][t, j]; st, why = s.sector_state(t, k); g = lambda a: f1(a, 2); vs = np.sort(v[~np.isnan(v)])[::-1]; sh = s.share[:, k]; Tn = s.total[t, j]
             bo = [(s.st[i][t]["cy"]["at"], i) for i in j if s.st[i][t]["cy"] and s.st[i][t]["cy"].get("days") is not None]
-            o.append(dict(name=name, n=len(j), valid=int((~np.isnan(r1)).sum()), idx=g(s.sidx[t, k]), r={n: g((s.sidx[t, k] / s.sidx[t - n, k] - 1) * 100) if t >= n else None for n in (1, 5, 20, 60)}, x={n: g(s.sx[n][t, k]) for n in (1, 5, 20, 60)}, rk=f1(s.srk[t, k], 0), rk5=f1(s.srk[t - 5, k], 0) if t >= 5 else None, rk20=f1(s.srk[t - 20, k], 0) if t >= 20 else None,
+            o.append(dict(name=name, n=len(j), ix=k, all=int((s.sec == k).sum()), valid=int((~np.isnan(r1)).sum()), idx=g(s.sidx[t, k]), r={n: g((s.sidx[t, k] / s.sidx[t - n, k] - 1) * 100) if t >= n else None for n in (1, 5, 20, 60)}, x={n: g(s.sx[n][t, k]) for n in (1, 5, 20, 60)}, rk=f1(s.srk[t, k], 0), rk5=f1(s.srk[t - 5, k], 0) if t >= 5 else None, rk20=f1(s.srk[t - 20, k], 0) if t >= 20 else None,
                 share=g(sh[t]), dsh={n: g(sh[t] - sh[t - n]) if t >= n else None for n in (1, 5, 20)}, up=f1(np.mean(r1[~np.isnan(r1)] > 0) * 100, 0) if (~np.isnan(r1)).any() else None, hi=f1(np.nanmean(s.f["newhi"][t, j]) * 100, 0) if (~np.isnan(hi)).any() else None, near=f1(np.mean(hi[~np.isnan(hi)] >= -3) * 100, 0) if (~np.isnan(hi)).any() else None,
                 top=int(top[j].sum()), sa=int(np.sum(s.ok[t, j] & (Tn >= 80))), conc=f1(vs[0] / vs.sum() * 100, 0) if len(vs) else None, state=st, why=why, lead=s.rows[s.lead[t, k]]["id"] if s.lead[t, k] >= 0 else None, first=dict(id=s.rows[min(bo)[1]]["id"], d=s.days[min(bo)[0]], spread=len(bo)) if bo else None,
                 log=[x for x in s.lead_log[k] if x["d"] <= s.days[t]][-5:]))
@@ -103,7 +106,7 @@ class Market:
             hi=g("hi252", 1), hi60=g("hi60", 1), lo=g("lo252", 1), rsh=g("rshigh"), ch=g("ch120"), nh=bool(f["newhi"][t, j] == 1), dn=g("down"), mc=f1(mc, 0), cap=None if np.isnan(mc) else "대형" if mc >= A_ else "중형" if mc >= B_ else "소형", ma=[bool(s.C[t, j] > f[f"ma{n}"][t, j]) if np.isfinite(f[f"ma{n}"][t, j]) else None for n in (20, 60, 120, 200)],
             st=int(z["stage"]), sn=z["note"], bo=None if not cy or cy.get("days") is None else dict(d=s.days[cy["at"]], n=cy["days"], line=f1(cy["line"], 4), c=f1(cy["close"], 4), r=f1(cy["ret"]), ck=cy["check"], redo=cy["redo"], corr=cy["n_corr"]), t20=int(top.sum()), run=run, fresh=None if n20 < 20 else bool(s.rank[t, j] <= TOP and not top.any()), risk=s.risks(t, j), role=s.role(t, j), first=r.get("first"))
         if not s.ok[t, j]:
-            from .score import CORE; miss = [k for k in CORE if np.isnan(f[k][t, j])]; o["miss"] = "당일 거래 없음" if np.isnan(s.C[t, j]) else ("이력 부족: " + ", ".join(miss) if miss else f"충족률 {s.cover[t, j]:.0f}%"); o["ref"] = int(np.sum(s.total[t][s.ok[t]] > s.total[t, j]) + 1) if np.isfinite(s.total[t, j]) else None
+            from .score import CORE; miss = [k for k in CORE if np.isnan(f[k][t, j])]; o["low"] = bool(f["val20"][t, j] < s.minval); o["miss"] = "20일 평균 거래대금 10억 원 미만" if o["low"] else "당일 거래 없음" if np.isnan(s.C[t, j]) else ("이력 부족: " + ", ".join(miss) if miss else f"충족률 {s.cover[t, j]:.0f}%"); o["ref"] = int(np.sum(s.total[t][s.ok[t]] > s.total[t, j]) + 1) if np.isfinite(s.total[t, j]) else None
         return o
     def detail(s, t, j): return {k: [f1(s.f[k][t, j], 4 if abs(np.nan_to_num(s.f[k][t, j])) < 1000 else 0), f1(s.P[k][t, j], 1)] for _, _, _, vs in MODEL for k, *_ in vs}
     def breadth(s, t):
@@ -134,7 +137,7 @@ class Market:
             if any(x[1] == j and t - x[0] < gap for x in e[-400:]): return
             e.append((t, j))
         for t in range(t1, T - 1):
-            vk, r1k = s.f["valrank"][t], rank_desc(s.f["r1"][t])
+            vk, r1k = s.f["valrank"][t], rank_desc(np.where(s.f["E"][t], s.f["r1"][t], NAN))
             for j in np.where(s.ok[t])[0]:
                 tot = s.total[t, j]; g = grade(tot, s.sp[t, j], s.vp[t, j])[0]; z = s.st[j][t]
                 if g in ("S", "A"): add("등급 " + g, t, j)
@@ -146,7 +149,7 @@ class Market:
                 if r1k[j] <= TOP: add("상승률 상위 30", t, j)
                 rl = s.role(t, j) if s.rank[t, j] <= TOP * 3 else None
                 if rl in ("선도주", "후발주"): add(rl, t, j)
-        out = []; EW = {h: np.array([np.nanmean((s.C[t + h] / s.C[t] - 1) * 100) if t + h < T else NAN for t in range(T)]) for h in HZ}
+        out = []; EW = {h: np.array([np.nanmean(np.where(s.f["E"][t], (s.C[t + h] / s.C[t] - 1) * 100, NAN)) if t + h < T else NAN for t in range(T)]) for h in HZ}
         for name, ev in G.items():
             q = dict(name=name, n=len(ev), h={})
             for h in HZ:
@@ -161,16 +164,16 @@ class Market:
         for m in ms:
             t = [i for i, d in enumerate(s.days) if d[:7] == m]; a, b = t[0] - 1, t[-1]
             if a < 0: continue
-            r = (s.C[b] / s.C[a] - 1) * 100; order = [j for j in np.argsort(-np.nan_to_num(r, nan=-1e9)) if np.isfinite(r[j])][:20]; v = np.nansum(s.f["val"][t], 0); tot = v.sum(); sr = (s.sidx[b] / s.sidx[a] - 1) * 100; so = np.argsort(-sr); br = (s.B[b] / s.B[a] - 1) * 100
+            r = np.where(s.f["E"][b], (s.C[b] / s.C[a] - 1) * 100, NAN); order = [j for j in np.argsort(-np.nan_to_num(r, nan=-1e9)) if np.isfinite(r[j])][:20]; v = np.nansum(s.f["val"][t], 0); tot = v.sum(); sr = np.where(s.sn[b] >= 3, (s.sidx[b] / s.sidx[a] - 1) * 100, NAN); so = [i for i in np.argsort(-np.nan_to_num(sr, nan=-1e9)) if np.isfinite(sr[i])]; br = (s.B[b] / s.B[a] - 1) * 100
             part = [t[:len(t) // 3 or 1], t[len(t) // 3:2 * len(t) // 3], t[2 * len(t) // 3:]]; seg = []
             for nm, q in zip(("월초", "중순", "월말"), part):
                 if not q: continue
-                x = (s.sidx[q[-1]] / s.sidx[q[0] - 1] - 1) * 100; vv = np.nansum(s.f["val"][q], 0); k = np.argsort(-x)[:3]; seg.append(dict(name=nm, a=s.days[q[0]], b=s.days[q[-1]], bench=f1((s.B[q[-1]] / s.B[q[0] - 1] - 1) * 100), secs=[[s.secs[i], f1(x[i], 1)] for i in k], conc=f1(np.sort(vv)[::-1][:10].sum() / vv.sum() * 100, 1), vtop=[s.rows[i]["id"] for i in np.argsort(-vv)[:5]]))
+                x = np.where(s.sn[q[-1]] >= 3, (s.sidx[q[-1]] / s.sidx[q[0] - 1] - 1) * 100, -99); vv = np.nansum(s.f["val"][q], 0); k = np.argsort(-x)[:3]; seg.append(dict(name=nm, a=s.days[q[0]], b=s.days[q[-1]], bench=f1((s.B[q[-1]] / s.B[q[0] - 1] - 1) * 100), secs=[[s.secs[i], f1(x[i], 1)] for i in k], conc=f1(np.sort(vv)[::-1][:10].sum() / vv.sum() * 100, 1), vtop=[s.rows[i]["id"] for i in np.argsort(-vv)[:5]]))
             wk = {}
             for i in t: wk.setdefault(D.date.fromisoformat(s.days[i]).isocalendar()[:2], []).append(i)
             weeks = []
             for q in wk.values():
-                x = (s.sidx[q[-1]] / s.sidx[q[0] - 1] - 1) * 100; y = (s.C[q[-1]] / s.C[q[0] - 1] - 1) * 100; k = np.argsort(-x); i5 = np.argsort(-np.nan_to_num(y, nan=-1e9))[:3]
+                x = np.where(s.sn[q[-1]] >= 3, (s.sidx[q[-1]] / s.sidx[q[0] - 1] - 1) * 100, NAN); y = np.where(s.f["E"][q[-1]], (s.C[q[-1]] / s.C[q[0] - 1] - 1) * 100, NAN); k = [i for i in np.argsort(-np.nan_to_num(x, nan=-1e9)) if np.isfinite(x[i])]; i5 = np.argsort(-np.nan_to_num(y, nan=-1e9))[:3]
                 weeks.append(dict(a=s.days[q[0]], b=s.days[q[-1]], bench=f1((s.B[q[-1]] / s.B[q[0] - 1] - 1) * 100), best=[[s.secs[i], f1(x[i], 1)] for i in k[:2]], worst=[s.secs[k[-1]], f1(x[k[-1]], 1)], stocks=[[s.rows[i]["id"], f1(y[i], 1)] for i in i5]))
             b1 = [(f1((s.B[i] / s.B[i - 1] - 1) * 100), s.days[i]) for i in t]; b1.sort(); top3 = [s.secs[i] for i in so[:5]]; cur = {s.rows[j]["id"] for j in order}
             for j in order: lead[s.rows[j]["id"]] = lead.get(s.rows[j]["id"], 0) + 1 if prev is None or s.rows[j]["id"] in prev["ids"] else 1

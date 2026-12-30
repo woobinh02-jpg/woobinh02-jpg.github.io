@@ -1,6 +1,6 @@
 /* 시작점: 화면 틀, 주소 처리, 이벤트, 갱신 */
 import {$,$$,esc,mem,ui,S,G,H,last,num,chg,unit,dg,sg,cls,code,openS,openT,drawNews,draw,dlg,spark} from './core.js';
-import {scan,status,loadBase,loadScan,row,hrefOf,find,secOf,ETF_ALIAS,nameOf} from './data.js';
+import {ensureFin,scan,status,loadBase,loadScan,row,hrefOf,find,secOf,ETF_ALIAS,nameOf} from './data.js';
 import {store,save,toggleStar,setWeight,onSave,reload,KEY} from './store.js';
 import {vs,keep,p,STN,kst} from './ui.js';
 import {redraw as redrawCharts} from './chart.js';
@@ -28,7 +28,7 @@ export async function refresh(){if(!ready)return;const n=++seq,main=$('#main'),f
 /* 앞뒤로 갈 때 스크롤 위치 되돌리기 */
 history.scrollRestoration='manual';const pos=(()=>{try{return JSON.parse(sessionStorage.getItem('pos')||'{}')}catch{return {}}})();let key=history.state?.k,busy=false;const setKey=()=>{key='k'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);history.replaceState({k:key},'')};if(!key)setKey();
 addEventListener('scroll',()=>{if(!busy){pos[key]=scrollY}},{passive:true});addEventListener('pagehide',()=>{try{sessionStorage.setItem('pos',JSON.stringify(Object.fromEntries(Object.entries(pos).slice(-60))))}catch{}});
-async function route(first){if(location.hash==='#main'||!ready)return;closePanel();document.body.classList.remove('mn');if(dlg.open)dlg.close();const back=history.state?.k;if(back)key=back;else setKey();page=resolve(location.hash.slice(1));busy=true;const y=back?pos[key]??0:0,n=seq+1,go=()=>scrollTo(0,y);const job=refresh();go();await job;if(seq===n||y)go();requestAnimationFrame(()=>{go();busy=false});if(!first&&!back)$('#main').focus({preventScroll:true})}
+async function route(first){if(location.hash==='#main'||!ready)return;closePanel();document.body.classList.remove('mn');if(dlg.open)dlg.close();const back=history.state?.k;if(back)key=back;else setKey();if(/^#(stock|sector)-/.test(location.hash))await ensureFin();page=resolve(location.hash.slice(1));busy=true;const y=back?pos[key]??0:0,n=seq+1,go=()=>scrollTo(0,y);const job=refresh();go();await job;if(seq===n||y)go();requestAnimationFrame(()=>{go();busy=false});if(!first&&!back)$('#main').focus({preventScroll:true})}
 addEventListener('hashchange',()=>route());
 /* 상단 지표 */
 function tape(){const t=store().tape.filter(i=>S[i]);$('#tape').innerHTML=t.map(k=>{const s=S[k],v=chg(s,1);return `<button data-id="${esc(k)}"><b>${esc(s.name)}</b><span>${num(s)}</span><span class="${cls(v)}">${sg(v,unit(s),dg(s))}</span>${spark(s,30)}</button>`}).join('');const n=signals().length;$$('[data-badge]').forEach(b=>{b.textContent=n||'';b.hidden=!n})}
