@@ -1,7 +1,8 @@
 """주요 일정 → web/data/calendar.json. 시각은 모두 한국시간. FOMC 는 연준 페이지에서 확인하고, 실패하면 아래 목록을 쓴다."""
+import paths
 import json, re, pathlib, datetime as D, urllib.request as U
 from zoneinfo import ZoneInfo
-OUT = pathlib.Path(__file__).parent.parent / "web/data/calendar.json"; NY, SEOUL = ZoneInfo("America/New_York"), ZoneInfo("Asia/Seoul")
+OUT = paths.OUT / "calendar.json"; NY, SEOUL = ZoneInfo("America/New_York"), ZoneInfo("Asia/Seoul")
 BLS, BOK, FED = "https://www.bls.gov/schedule/2027/home.htm", "https://www.bok.or.kr", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 JOBS = "01-08 02-05 03-05 04-02 05-07 06-04 07-02 08-06 09-03 10-08 11-05 12-03".split()
 CPI = "01-13 02-11 03-10 04-13 05-12 06-10 07-14 08-11 09-14 10-14 11-10 12-10".split()
@@ -33,5 +34,5 @@ def main():
     for m in range(1, 13):
         put(nth(y, m, 3, 2), "국내 옵션 만기" if m % 3 else "국내 선물·옵션 동시 만기", "KR", 1 if m % 3 else 2, "장 막판 수급이 흔들릴 수 있습니다. 휴장일과 겹치면 앞당겨집니다", "", ["증시"], False)
         put(nth(y, m, 4, 3), "미국 옵션 만기" if m % 3 else "미국 선물·옵션 동시 만기", "US", 1 if m % 3 else 2, "거래량과 변동성이 커질 수 있습니다. 휴장일과 겹치면 앞당겨집니다", "", ["증시"], False)
-    ev.sort(key=lambda e: (e["d"], e["t"])); OUT.write_text(json.dumps(dict(events=ev), ensure_ascii=False, separators=(",", ":"))); print(len(ev), fomc, ev[:9])
+    ev.sort(key=lambda e: (e["d"], e["t"])); OUT.write_text(json.dumps(dict(events=ev), ensure_ascii=False, separators=(",", ":")), encoding="utf-8"); print(len(ev), fomc, ev[:9])
 if __name__ == "__main__": main()

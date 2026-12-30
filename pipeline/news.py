@@ -1,15 +1,16 @@
 """공식 RSS에서 제목·링크만 수집해 분류한다. 본문은 저장하지 않는다."""
+import paths
 import json, re, time, html, pathlib, datetime as D, urllib.request as U, xml.etree.ElementTree as X
 from email.utils import parsedate_to_datetime
 from universe import FEEDS, TAGS, YAHOO
-OUT = pathlib.Path(__file__).parent.parent / "web/data/news.json"
+OUT = paths.OUT / "news.json"
 STOCKS = {l[0]: l[1] for l in YAHOO if l[2] == "stock"}; ALIAS = {"161390.KS": "한국타이어"}
 def when(s):
     try: t = parsedate_to_datetime(s)
     except Exception: t = D.datetime.strptime(s.strip(), "%Y-%m-%d %H:%M:%S")
     return int((t if t.tzinfo else t.replace(tzinfo=D.timezone(D.timedelta(hours=9)))).timestamp())
 def main():
-    old = json.loads(OUT.read_text())["items"] if OUT.exists() else []
+    old = json.loads(OUT.read_text(encoding="utf-8"))["items"] if OUT.exists() else []
     seen, items, bad = set(), [], []
     def push(n):
         k = re.sub(r"\W", "", n["t"])[:28]
@@ -28,7 +29,7 @@ def main():
     for n in old: push(n)
     cut = time.time() - 7 * 86400
     items = sorted((n for n in items if n["at"] > cut or (n["s"] == "미 연준" and n["at"] > cut - 21 * 86400)), key=lambda n: -n["at"])[:400]
-    OUT.write_text(json.dumps({"at": int(time.time()), "failed": bad, "items": items}, ensure_ascii=False, separators=(",", ":")))
+    OUT.write_text(json.dumps({"at": int(time.time()), "failed": bad, "items": items}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return items
 if __name__ == "__main__":
     x = main(); print(len(x)); [print(n["s"], n["t"], n["g"], n["k"]) for n in x[:70]]

@@ -1,6 +1,7 @@
 """물가·고용·수출(FRED, ECOS), 투자자 수급(ECOS), 투기적 포지션(CFTC) → web/data/econ.json. 키가 없는 자료는 건너뛴다."""
+import paths
 import json, os, time, pathlib, datetime as D, urllib.request as U, urllib.parse as P
-OUT = pathlib.Path(__file__).parent.parent / "web/data/econ.json"
+OUT = paths.OUT / "econ.json"
 # 이름, 계산(yoy 전년비 %, mom 전월차, lvl 수준), 단위, 뜻
 US = {"CPIAUCSL": ("소비자물가", "yoy", "%", "연준 목표와 비교하는 대표 물가"), "CPILFESL": ("근원 소비자물가", "yoy", "%", "식품·에너지를 뺀 물가 추세"), "PCEPILFE": ("근원 PCE 물가", "yoy", "%", "연준이 가장 중시하는 물가"),
       "PAYEMS": ("비농업 고용 증가", "mom", "천 명", "한 달 동안 늘어난 일자리"), "UNRATE": ("실업률", "lvl", "%", "오르면 경기 둔화 신호"), "ICSA": ("신규 실업수당 청구", "lvl", "건", "가장 빠른 주간 고용 지표"),
@@ -21,7 +22,7 @@ def row(i, region, src, spec, x):
     y = y[-104:] if i in WEEKLY else y[-36:]
     return dict(id=i, region=region, name=n, unit=u, how=how, why=why, src=src, d=[a for a, _ in y], v=[b for _, b in y])
 def main():
-    old = json.loads(OUT.read_text()) if OUT.exists() else {}; prev = {x["id"]: x for x in old.get("items", [])}; items, bad = [], []
+    old = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}; prev = {x["id"]: x for x in old.get("items", [])}; items, bad = [], []
     def add(i, fn):
         try: items.append(fn())
         except Exception as e:
@@ -60,6 +61,6 @@ def main():
             sh = [a / o * 100 for _, a, o in x]                    # 미결제약정 대비 순포지션 비중
             cot.append(dict(id=c, name=n, date=x[-1][0], net=x[-1][1], chg=x[-1][1] - x[-2][1], share=round(sh[-1], 1), pct=round(sum(z <= sh[-1] for z in sh) / len(sh) * 100), n=len(x), v=[round(z, 1) for z in sh[-60:]]))
     except Exception as e: bad.append("CFTC"); print("실패 CFTC", e); cot = old.get("cot", [])
-    OUT.write_text(json.dumps(dict(at=int(time.time()), failed=bad, on=dict(us=bool(os.getenv("FRED_API_KEY")), kr=bool(os.getenv("ECOS_API_KEY"))), items=items, cot=cot, flow=flow), ensure_ascii=False, separators=(",", ":")))
+    OUT.write_text(json.dumps(dict(at=int(time.time()), failed=bad, on=dict(us=bool(os.getenv("FRED_API_KEY")), kr=bool(os.getenv("ECOS_API_KEY"))), items=items, cot=cot, flow=flow), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print("수급", {k: (v["d"][-1], v["v"][-3:]) for k, v in flow.items()}, len(items), [(x["name"], x["d"][-1], x["v"][-1]) for x in items], [(x["name"], x["net"], x["share"], x["pct"], x["n"]) for x in cot], bad)
 if __name__ == "__main__": main()

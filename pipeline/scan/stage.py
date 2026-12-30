@@ -11,7 +11,7 @@ nan = lambda x: x is None or math.isnan(x)
 @dataclass
 class Cycle:
     start: int; line: float; close: float; prev: float; span: int
-    peak: float = 0; low: float = 0; fixed: float = 0; n_corr: int = 0; redo: int = 0; redo_at: int = -99; check: str = "wait"; weak_at: int = -1; below: int = 0
+    peak: float = 0; low: float = 0; fixed: float = 0; n_corr: int = 0; redo: int = 0; redo_at: int = -99; check: str = "wait"; weak_at: int = -1; below: int = 0; corr_at: int = -1
 def run(o, h, l, c, v, bench, p):
     """각 입력은 같은 길이의 리스트(결측 NaN). 반환: 날짜별 dict(stage, note, 돌파 정보). 거래정지일은 판정하지 않고 앞 상태를 유지한다."""
     out = []; cy = None; idx = []          # idx: 유효 거래일의 위치
@@ -64,7 +64,7 @@ def run(o, h, l, c, v, bench, p):
                     if vr >= p["redo_vr"]: cy.redo += 1; cy.redo_at = k; state, note = 5, f"조정 뒤 전고점 재돌파, 거래대금 {vr:.1f}배"
                     else: state, note = 3, f"전고점은 넘었으나 거래대금이 {vr:.1f}배에 그침"
                 else: note = f"{'첫' if cy.n_corr == 1 else str(cy.n_corr) + '번째'} 조정, 고점 대비 {dd:.1f}%, 거래대금 {vr:.1f}배"
-            elif dd <= -lim: cy.n_corr += 1; cy.fixed = cy.peak; cy.low = c[t]; state, note = 4, f"{'첫' if cy.n_corr == 1 else str(cy.n_corr) + '번째'} 조정 시작, 고점 대비 {dd:.1f}% (기준 −{lim:.1f}%)"
+            elif dd <= -lim: cy.n_corr += 1; cy.corr_at = k if cy.n_corr == 1 else cy.corr_at; cy.fixed = cy.peak; cy.low = c[t]; state, note = 4, f"{'첫' if cy.n_corr == 1 else str(cy.n_corr) + '번째'} 조정 시작, 고점 대비 {dd:.1f}% (기준 −{lim:.1f}%)"
             else:
                 cy.peak = max(cy.peak, c[t])
                 if hot: state, note = 6, f"20일선보다 {(c[t] / ma20 - 1) * 100:.0f}% 위, 20일 {r20:+.0f}%"
@@ -76,4 +76,4 @@ def run(o, h, l, c, v, bench, p):
 def _pub(cy, k, c, idx=None):
     if cy is None: return None
     if k is None: return dict(at=None, line=cy.line, close=cy.close)
-    return dict(at=idx[cy.start], days=k - cy.start, line=cy.line, close=cy.close, prev=cy.prev, span=cy.span, ret=(c / cy.close - 1) * 100, check=cy.check, n_corr=cy.n_corr, redo=cy.redo, peak=cy.peak)
+    return dict(at=idx[cy.start], days=k - cy.start, line=cy.line, close=cy.close, prev=cy.prev, span=cy.span, ret=(c / cy.close - 1) * 100, check=cy.check, n_corr=cy.n_corr, redo=cy.redo, peak=cy.peak, corr1=idx[cy.corr_at] if cy.corr_at >= 0 else None)

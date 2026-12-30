@@ -3,13 +3,15 @@
 import io, json, os, sys, time, zipfile, re, pathlib, datetime as D, xml.etree.ElementTree as X
 from concurrent.futures import ThreadPoolExecutor
 from . import source as S
-OUT = S.ROOT / "pipeline/data/shares.json"
-def load(): return json.loads(OUT.read_text()) if OUT.exists() else {}
+OUT = S.STATE / "shares.json"
+def load(): return json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
 def kr(ids):
     key = os.getenv("DART_API_KEY")
     if not key: return {}
     u = "https://opendart.fss.or.kr/api/"; z = zipfile.ZipFile(io.BytesIO(S.http(f"{u}corpCode.xml?crtfc_key={key}", t=90))); m = {c.findtext("stock_code").strip(): c.findtext("corp_code").strip() for c in X.fromstring(z.read(z.namelist()[0])).iter("list") if (c.findtext("stock_code") or "").strip()}; out = {}; y = D.date.today().year
+    pg = S.progress.Progress("주식 수", sum(i[:6] in m for i in ids))
     def one(i):
+        pg.add()
         for yy, rc in ((y, "11014"), (y, "11012"), (y, "11013"), (y - 1, "11011")):
             try: r = json.loads(S.http(f"{u}stockTotqySttus.json?crtfc_key={key}&corp_code={m[i[:6]]}&bsns_year={yy}&reprt_code={rc}"))
             except Exception: continue
@@ -40,6 +42,6 @@ def main():
     if os.getenv("DART_API_KEY"):
         for i in ids if full else miss: new.setdefault(i, old.get(i) if (old.get(i) or {}).get("n") else dict(n=None))      # 보고서가 없는 회사는 다음 주에 다시 확인
     for v in new.values(): v["at"] = str(D.date.today())
-    if new: OUT.parent.mkdir(exist_ok=True); OUT.write_text(json.dumps(dict(sorted((old | new).items())), ensure_ascii=False, indent=0))
+    if new: OUT.parent.mkdir(exist_ok=True); OUT.write_text(json.dumps(dict(sorted((old | new).items())), ensure_ascii=False, indent=0), encoding="utf-8")
     print("주식 수", sum(bool(v.get("n")) for v in new.values()), "한국", sum(k.endswith((".KS", ".KQ")) for k in new))
 if __name__ == "__main__": main()

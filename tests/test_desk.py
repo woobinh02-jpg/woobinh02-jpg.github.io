@@ -1,0 +1,116 @@
+"""개인용(desk) 시험: 수급 수집·이어받기·집계, 잠금, 백업·손상·복원, 저장 충돌. 임시 폴더만 쓴다."""
+import base64, contextlib, io, json, os, pathlib, shutil, sys, tempfile, unittest
+ROOT = pathlib.Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tests"), str(ROOT / "pipeline")]
+from fake_kiwoom import Fake
+try: import cryptography
+except ImportError: cryptography = None
+TMP = pathlib.Path(tempfile.mkdtemp()); os.environ |= dict(THESIS_HOME=str(TMP), THESIS_SECRET_KIWOOM_APPKEY="A" * 40, THESIS_SECRET_KIWOOM_SECRETKEY="S" * 40, THESIS_KIWOOM_TEST="http://127.0.0.1:1"); os.environ.pop("TD_OUT", None)
+from desk import db, flows, jobs, kiwoom as K, place, vault
+if cryptography: from desk import backup
+def quiet(f, *a):
+    with contextlib.redirect_stdout(io.StringIO()) as o: r = f(*a)
+    return r, o.getvalue()
+def rows(q, *a):
+    with db.use() as c: return [tuple(r) for r in c.execute(q, a)]
+class Base(unittest.TestCase):
+    def setUp(s):
+        for n in ("data", "run", "backup"): shutil.rmtree(TMP / n, ignore_errors=True)
+        db.init(); (place.OUT / "scan").mkdir(); s.f = Fake(); K.HOST = s.f.start(); os.environ["THESIS_NOW"] = "2026-12-30T17:10:00"; s.sleep, K.time.sleep = K.time.sleep, lambda x: None
+        z = [dict(id=c + ".KS", rk=i + 1, s="반도체" if i % 2 else "은행", n=c, bo=dict(d="2026-12-15", cd="2026-12-22", corr=1, n=11) if i == 0 else None) for i, c in enumerate(s.f.codes[:50])]; place.write(place.OUT / "scan/latest-KR.json", json.dumps(dict(d="2026-12-30", rows=z))); s.p = dict(groups=[dict(id="g", name="관심", items=[dict(id=s.f.codes[55] + ".KS", memo="메모 7731")])], trades=[dict(id="t", fills=[1, 2])], notes=[dict(id="n")]); db.save_personal(s.p, 0)
+    def tearDown(s): s.f.srv.shutdown(); s.f.srv.server_close(); K.time.sleep = s.sleep
+class Flow(Base):
+    def test_order(s): a, b = flows.order(); s.assertEqual(a[0], s.f.codes[55]); s.assertEqual(a[1:4], s.f.codes[:3]); s.assertEqual(len(a), 31); s.assertFalse(set(a) & set(b))
+    def test_units_signs_and_windows(s):
+        quiet(flows.collect, "watch"); z = json.loads((place.OUT / "flow/sum.json").read_text(encoding="utf-8")); c = s.f.codes[0]; k = z["k"][c]; r = sorted(s.f.rows59(c, "1", "20261230"), key=lambda r: r["dt"])
+        for i, n in enumerate((1, 5, 20, 60)):
+            for a, b in dict(frg="frgnr_invsr", org="orgn", pen="penfnd_etc", ind="ind_invsr").items(): s.assertEqual(k["a"][a][i], sum(int(x[b]) for x in r[-n:]))
+        s.assertEqual(z["d"], "20261230"); s.assertEqual(z["fin"], 0); s.assertEqual(k["bo"][0], "2026-12-15"); d = [x["dt"] for x in r]; i = d.index("20261215"); s.assertEqual(k["bo"][1], [sum(int(x["frgnr_invsr"]) for x in r[i - 5:i]), int(r[i]["frgnr_invsr"]), sum(int(x["frgnr_invsr"]) for x in r[i:])])
+        s.assertEqual(rows("select close from flow where code=? and dt='20261229'", c)[0][0], s.f.px("20261229"))
+    def test_sum_does_not_double_count(s):
+        """기관합계 = 하위 기관 7개. 섹터 합계는 기관합계만 쓴다"""
+        quiet(flows.collect, "all"); z = json.loads((place.OUT / "flow/sum.json").read_text(encoding="utf-8")); q = z["secs"]["은행"]; codes = [c for i, c in enumerate(s.f.codes[:50]) if not i % 2]; s.assertEqual(q["a"]["org"][0], sum(z["k"][c]["a"]["org"][0] for c in codes)); s.assertEqual(q["n"], 25)
+        a = s.f.val(codes[0], "20261230"); s.assertEqual(a[2], sum(a[3:10]))
+    def test_missing_is_not_zero(s):
+        quiet(flows.collect, "watch"); c = s.f.codes[1]
+        with db.use() as x: x.execute("delete from flow where code=? and dt='20261228'", (c,))
+        quiet(flows.summary); k = json.loads((place.OUT / "flow/sum.json").read_text(encoding="utf-8"))["k"][c]; s.assertIsNotNone(k["a"]["frg"][0]); s.assertIsNone(k["a"]["frg"][1]); s.assertNotIn(s.f.codes[45], json.loads((place.OUT / "flow/sum.json").read_text(encoding="utf-8"))["k"])
+    def test_resume_after_failure(s):
+        s.f.mode = "die"
+        with s.assertRaises(K.Stop): quiet(flows.collect, "all")
+        a = rows("select count(*) from fstat where last='20261230'")[0][0]; s.assertGreater(a, 5); s.f.mode = ""; n = s.f.log.count("ka10059"); quiet(flows.collect, "all"); s.assertEqual(s.f.log.count("ka10059") - n, 2 + 2 * (2061 - a)); m = s.f.log.count("ka10059"); quiet(flows.collect, "all"); s.assertEqual(s.f.log.count("ka10059") - m, 2)      # 다시 실행하면 기준 종목만 확인
+    def test_recheck_after_1830(s):
+        quiet(flows.collect, "watch"); s.assertEqual(rows("select sum(fin) from flow where dt='20261230'")[0][0], 0); os.environ["THESIS_NOW"] = "2026-12-30T18:40:00"; quiet(flows.collect, "watch"); s.assertEqual(rows("select min(fin) from flow where dt='20261230'")[0][0], 1); s.assertEqual(rows("select code,dt,count(*) from flow group by 1,2 having count(*)>1"), [])
+    def test_intraday(s):
+        os.environ["THESIS_NOW"] = "2026-12-30T11:00:00"; quiet(flows.collect, "all"); s.assertEqual(db.meta("fstate")["st"], "live"); s.assertEqual(rows("select count(*) from fstat")[0][0], 32); s.assertEqual(rows("select max(last) from fstat")[0][0], "20261229")
+    def test_bulk_used_only_when_dates_match(s):
+        s.f.codes = [f"{i:06d}" for i in range(100000, 104000, 10)] + ["005930"]
+        for mode, src in (("", "ka10066"), ("olddate", "ka10059")):
+            with db.use() as c: [c.execute(f"delete from {t}") for t in ("flow", "fstat", "stock")]; c.execute("delete from meta where k='listed_at'")
+            s.f.mode = mode; s.f.days.insert(0, "20261231") if "20261231" not in s.f.days else None; os.environ["THESIS_NOW"] = "2026-12-30T18:40:00"; quiet(flows.collect, "all"); os.environ["THESIS_NOW"] = "2026-12-31T18:40:00"; _, o = quiet(flows.collect, "all"); s.assertIn("일치, 사용" if src == "ka10066" else "불일치", o); s.assertEqual({r[0] for r in rows("select distinct src from flow where dt='20261231' and code='102000'")}, {src}); c = "102000"; s.assertEqual(rows("select a_frg from flow where dt='20261231' and code=?", c)[0][0], int(s.f.rows59(c, "1", "20261231")[0]["frgnr_invsr"]))
+    def test_ip_error_keeps_data(s):
+        quiet(flows.collect, "watch"); n = rows("select count(*) from flow"); s.f.mode = "ip"
+        with s.assertRaises(K.Stop) as e: quiet(flows.collect, "all")
+        s.assertEqual(e.exception.kind, "ip"); s.assertEqual(db.meta("fstate")["st"], "ip"); s.assertEqual(rows("select count(*) from flow"), n); r, _ = quiet(flows.test); s.assertEqual((r["ok"], r["kind"]), (0, "ip"))
+    def test_rate_limit(s): s.f.mode = "429"; quiet(flows.collect, "watch"); s.assertEqual(rows("select count(*) from fstat where err is not null")[0][0], 0)
+    def test_connection_test(s): r, _ = quiet(flows.test); s.assertEqual(r["ok"], 1, r["steps"]); s.assertEqual(len(r["rows"]), 5); s.assertNotIn("A" * 40, json.dumps(r))
+    def test_only_queries(s):
+        with s.assertRaises(K.Stop): K.Kiwoom("a", "b")._post("kt10000", {})
+        s.assertFalse([k for k in K.ALLOWED if k.startswith("kt")])
+    def test_pick_pair(s):
+        d = TMP / "k"; d.mkdir(exist_ok=True); a, b = d / "x_appkey.txt", d / "x_secretkey.txt"; a.write_text("A" * 30); b.write_text("B" * 30); s.assertEqual(K.pick_pair([b, a]), ("A" * 30, "B" * 30))
+        with s.assertRaises(K.Stop): K.pick_pair([a])
+        s.assertTrue(a.exists() and b.exists())
+class Store(Base):
+    def test_conflict(s):
+        with s.assertRaises(db.Conflict): db.save_personal(s.p, 0)
+        s.assertEqual(db.save_personal(s.p, 1), 2)
+    def test_lock(s):
+        with jobs.Lock("scan"):
+            s.assertTrue(jobs.busy("scan")); s.assertEqual(quiet(jobs.run, "scan")[0], "busy")
+        s.assertFalse(jobs.busy("scan"))
+    def test_cut_job_is_reported(s): jobs.stat("scan", st="run"); jobs.health(); s.assertEqual(jobs.stat("scan")["st"], "cut")
+    def test_due(s):
+        import datetime as D, time
+        t = flows.now(); T = time.time(); real = jobs.time.time
+        def at(x): os.environ["THESIS_NOW"] = x; n = flows.now(); jobs.time.time = lambda: n.timestamp(); return n
+        try:
+            n = at("2026-12-30T17:10:05"); s.assertIn("flow", jobs.due(n)); jobs.stat("flow", ok=int(n.timestamp()) + 60, st="ok"); s.assertNotIn("flow", jobs.due(at("2026-12-30T17:40:00"))); s.assertIn("flow", jobs.due(at("2026-12-30T18:40:10")))      # 재확인
+            jobs.stat("flow", ok=int(at("2026-12-30T18:50:00").timestamp())); s.assertNotIn("flow", jobs.due(at("2026-12-30T20:10:00"))); s.assertIn("flow", jobs.due(at("2026-12-31T09:00:00")))      # 다음 날 켰을 때 보충
+            [jobs.stat(x, ok=int(at("2026-12-30T10:00:00").timestamp()), st="ok") for x in jobs.JOBS]; s.assertNotIn("scan", jobs.due(at("2026-12-30T10:10:00"))); s.assertIn("scan", jobs.due(at("2026-12-30T10:40:00")))
+        finally: jobs.time.time = real
+@unittest.skipUnless(cryptography, "cryptography 없음")
+class Backup(Base):
+    def setUp(s):
+        super().setUp(); quiet(flows.collect, "watch"); (place.OUT / "scan/hist/KR").mkdir(parents=True); [place.write(place.OUT / f"scan/hist/KR/2026-12-{d}.json", json.dumps(dict(d=d, x=os.urandom(3000).hex()))) for d in (28, 29, 30)]; (place.CACHE / "px").mkdir(); place.write(place.CACHE / "px/a.json", "x" * 9_000_000); s.v = type("V", (vault.EnvVault,), dict(set=lambda s, n, v: os.environ.__setitem__(s.key(n), v)))(); backup.set_password(s.v, "correct horse battery"); vault.open_vault = lambda: s.v; s.r, _ = quiet(backup.make, "manual"); s.assertEqual(s.r["ok"], 1, s.r); s.file = TMP / "backup" / s.r["name"]
+    def test_roundtrip_to_empty_pc(s):
+        before = backup.summary_of(place.DATA); raw = s.file.read_bytes(); s.assertNotIn("메모 7731".encode(), raw); hist = (place.OUT / "scan/hist/KR/2026-12-28.json").read_bytes(); keep = TMP / "usb.tdbk"; shutil.copy(s.file, keep); shutil.rmtree(TMP / "data"); db.init(); s.assertEqual(db.counts()["관심그룹"], 0)      # 새 PC
+        p, _ = quiet(backup.prepare, keep, "correct horse battery"); s.assertEqual(p["now"]["수급(종목·일)"], 0); r, _ = quiet(backup.apply); s.assertEqual({k: v for k, v in r["after"].items()}, before | {"실행 기록": before["실행 기록"]}); s.assertEqual((place.OUT / "scan/hist/KR/2026-12-28.json").read_bytes(), hist); s.assertEqual(db.personal()["data"], s.p); s.assertTrue((TMP / r["old"] / "desk.db").exists()); s.assertTrue(flows.detail(s.f.codes[0])["rows"])
+    def test_wrong_password_and_damage(s):
+        with s.assertRaisesRegex(backup.BackupError, "암호가 다르거나"): backup.prepare(s.file, "wrong wrong wrong")
+        raw = bytearray(s.file.read_bytes()); n = db.counts()
+        for name, bad in (("가운데 1바이트", raw[:len(raw) // 2] + bytes([raw[len(raw) // 2] ^ 1]) + raw[len(raw) // 2 + 1:]), ("잘림", raw[:-5000]), ("다른 파일", b"hello" * 100), ("빈 파일", b"")):
+            f = TMP / "bad.tdbk"; f.write_bytes(bad)
+            with s.assertRaises(backup.BackupError, msg=name): backup.prepare(f, "correct horse battery")
+        s.assertEqual(db.counts(), n)
+    def test_no_secrets_inside(s):
+        out = TMP / "x"; backup.verify(s.file, pw="correct horse battery", out=out); key = base64.b64decode(s.v.get("Backup/key")); bad = [b"A" * 40, b"S" * 40, s.v.get("Backup/key").encode(), key[16:]]
+        for f in out.rglob("*"):
+            if f.is_file(): d = f.read_bytes(); [s.assertNotIn(b, d) for b in bad]
+        place.write(place.OUT / "leak.json", "A" * 40); r, _ = quiet(backup.make); s.assertEqual(r["ok"], 0); s.assertIn("인증키", r["msg"])
+    def test_rollback(s):
+        quiet(backup.prepare, s.file, "correct horse battery"); db.save_personal(s.p | dict(notes=[]), 1); n = db.counts(); real = backup.summary_of; backup.summary_of = lambda r: (_ for _ in ()).throw(OSError("disk"))
+        try:
+            with s.assertRaisesRegex(backup.BackupError, "되돌렸습니다"): backup.apply()
+        finally: backup.summary_of = real
+        s.assertEqual(db.counts(), n); s.assertEqual(db.personal()["rev"], 2)
+    def test_restore_waits_for_jobs(s):
+        quiet(backup.prepare, s.file, "correct horse battery")
+        with jobs.Lock("flow"), s.assertRaisesRegex(backup.BackupError, "수급"): backup.apply()
+    def test_prune(s):
+        d = TMP / "p"; shutil.rmtree(d, ignore_errors=True); d.mkdir(); mk = lambda n, b=backup.MAGIC: (d / n).write_bytes(b + b"x")
+        for i in range(1, 29): mk(f"MarketScreener-202612{i:02d}-180000-auto.tdbk")
+        for m in range(1, 12): mk(f"MarketScreener-2026{m:02d}15-180000-auto.tdbk")
+        mk("MarketScreener-20260101-000000-manual.tdbk"); (d / "내 사진.tdbk").write_bytes(b"1"); (d / "MarketScreener-20200101-000000-auto.tdbk").write_bytes(b"other"); out = backup.prune(d); left = {p.name for p in d.iterdir()}; s.assertEqual(len([x for x in left if "-auto" in x]), 7 + 11 + 1); s.assertIn("내 사진.tdbk", left); s.assertIn("MarketScreener-20260101-000000-manual.tdbk", left); s.assertIn("MarketScreener-20200101-000000-auto.tdbk", left); s.assertEqual(len(out), 21)
+    def test_missing_drive(s):
+        place.machine(backup=str(s.file / "없는 폴더")); r, _ = quiet(backup.make); place.machine(backup=str(TMP / "backup")); s.assertEqual(r["ok"], 0); s.assertIn("외장", r["msg"]); s.assertTrue(s.file.exists())
+if __name__ == "__main__": unittest.main()

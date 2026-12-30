@@ -1,7 +1,7 @@
 /* 화면 조각: 표, 단계 표시, 등급, 별표, 상태 문구 */
 import {esc,sg,cls,sd,S} from './core.js';
 import {scan,row,nameOf,hrefOf,mkOf,marketState} from './data.js';
-import {store,starred} from './store.js';
+import {store,save,starred} from './store.js';
 export const STN={'-2':'판정 불가','-1':'관찰',0:'상승 준비',1:'첫 발산',2:'이튿날 검증',3:'상승 지속',4:'첫 조정',5:'재발산',6:'과열',7:'주도권 약화'};
 export const p=(v,u='%',d=1)=>{if(v!=null)v+=Math.sign(v)*1e-9;return `<span class="${cls(v==null?0:Math.abs(v)<.5*10**-d?0:v)}">${sg(v,u,d)}</span>`};
 export const money=(v,mk)=>v==null?'–':mk==='KR'?(Math.abs(v)>=1e12?(v/1e12).toFixed(Math.abs(v)>=1e13?0:1)+'조':Math.round(v/1e8).toLocaleString('ko-KR')+'억'):(Math.abs(v)>=1e12?'$'+(v/1e12).toFixed(2)+'T':Math.abs(v)>=1e9?'$'+(v/1e9).toFixed(1)+'B':'$'+Math.round(v/1e6)+'M');
@@ -17,8 +17,9 @@ export const NA=(what,why)=>`<p class="empty" data-state="na"><b>데이터 미�
 export const segs=(k,v,o)=>`<div class="seg" role="group">${o.map(([x,t])=>`<button data-v="${esc(k)}=${esc(x)}" aria-pressed="${String(x)===String(v)}">${esc(t)}</button>`).join('')}</div>`;
 export const sel=(k,v,o,l)=>`<label class="fs">${l?`<span>${l}</span>`:''}<select data-f="${esc(k)}">${o.map(([x,t])=>`<option value="${esc(x)}" ${String(x)===String(v)?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
 /* 화면별 상태(필터·정렬). 새로고침과 뒤로가기 뒤에도 유지 */
-const VS={};export function vs(k,def){if(!VS[k]){let x={};try{x=JSON.parse(sessionStorage.getItem('vs.'+k)||'{}')}catch{}VS[k]={...def,...x}}return VS[k]}
-export const keep=k=>{try{sessionStorage.setItem('vs.'+k,JSON.stringify(VS[k]))}catch{}};
+/* 관심목록·탐색기는 마지막 그룹·정렬·필터를 기록에 남겨 프로그램을 껐다 켜도 유지한다 */
+const HOLD={watch:['g','perf','sort','dir','f'],scan:['mk','sort','dir']};const VS={};export function vs(k,def){if(!VS[k]){let x={};try{x=JSON.parse(sessionStorage.getItem('vs.'+k)||'{}')}catch{}VS[k]={...def,...(HOLD[k]?store().view?.[k]:{}),...x}}else for(const a in def)if(VS[k][a]===undefined)VS[k][a]=structuredClone(def[a]);return VS[k]}
+export const keep=k=>{try{sessionStorage.setItem('vs.'+k,JSON.stringify(VS[k]))}catch{}if(HOLD[k]&&VS[k]){const x=Object.fromEntries(HOLD[k].filter(a=>VS[k][a]!==undefined).map(a=>[a,VS[k][a]])),v=store().view??={};if(JSON.stringify(v[k])!==JSON.stringify(x)){v[k]=x;save()}}};
 /* 정렬 표. cols: {k,t,f(row),v(row),l(왼쪽 정렬),h(모바일에서 숨김)} */
 export function grid(key,cols,rows,st,o={}){
   const c=cols.find(c=>c.k===st.sort)??cols[0],d=st.dir??-1,val=c.v??(r=>r[c.k]),x=[...rows].sort((a,b)=>{const p=val(a),q=val(b);if(p==null||p!==p)return q==null||q!==q?0:1;if(q==null||q!==q)return -1;return (p<q?-1:p>q?1:0)*d}),n=st.more||o.n||60;

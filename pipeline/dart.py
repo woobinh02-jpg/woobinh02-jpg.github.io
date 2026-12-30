@@ -1,8 +1,9 @@
 """관심종목 공시와 분기 실적(금융감독원 DART) → web/data/dart.json. 인증키는 환경변수 DART_API_KEY."""
+import paths
 import json, os, io, re, time, zipfile, pathlib, datetime as D, urllib.request as U, urllib.parse as P, xml.etree.ElementTree as X
 from concurrent.futures import ThreadPoolExecutor
 from universe import YAHOO
-OUT = pathlib.Path(__file__).parent.parent / "web/data/dart.json"
+OUT = paths.OUT / "dart.json"
 KEY = os.getenv("DART_API_KEY")
 _o, _r = (os.getenv("GITHUB_REPOSITORY") or "woobinh02-jpg/woobinh02-jpg.github.io").lower().split("/")
 LIVE = f"https://{_o}.github.io/" + ("" if _r == f"{_o}.github.io" else _r + "/") + "data/dart.json"      # 직전 배포본을 재사용해 하루 한 번만 실적을 새로 받는다
@@ -42,9 +43,9 @@ def quarters(corp, today):
     return out[-9:]
 def main():
     if not KEY:
-        OUT.write_text(json.dumps(dict(on=False, corps={}))); print("DART 키 없음"); return
-    try: old = json.loads(U.urlopen(LIVE, timeout=30).read())
-    except Exception: old = json.loads(OUT.read_text()) if OUT.exists() else {}
+        OUT.write_text(json.dumps(dict(on=False, corps={})), encoding="utf-8"); print("DART 키 없음"); return
+    try: old = json.loads(OUT.read_text(encoding="utf-8")) if paths.LOCAL and OUT.exists() else json.loads(U.urlopen(LIVE, timeout=30).read())
+    except Exception: old = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
     if old.get("ver") != 3: old = {}
     prev, code = old.get("corps", {}), old.get("code", {})
     want = {l[0].split(".")[0]: l[0] for l in YAHOO if l[2] == "stock" and l[3] == "KR"}
@@ -63,5 +64,5 @@ def main():
         except Exception as e:
             print("실패", t, type(e).__name__); return t, p or dict(filings=[], insider=0, fin=[], fin_at=0)
     with ThreadPoolExecutor(6) as ex: res = dict(ex.map(one, [t for t in want.values() if t in code]))
-    OUT.write_text(json.dumps(dict(on=True, ver=3, at=now, code=code, corps=res), ensure_ascii=False, separators=(",", ":"))); print({k: (len(v["filings"]), v.get("insider"), len(v["fin"])) for k, v in res.items()})
+    OUT.write_text(json.dumps(dict(on=True, ver=3, at=now, code=code, corps=res), ensure_ascii=False, separators=(",", ":")), encoding="utf-8"); print({k: (len(v["filings"]), v.get("insider"), len(v["fin"])) for k, v in res.items()})
 if __name__ == "__main__": main()

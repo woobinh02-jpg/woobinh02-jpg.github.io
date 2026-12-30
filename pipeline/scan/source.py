@@ -2,7 +2,8 @@
 import csv, io, json, pathlib, re, time, datetime as D, urllib.error, urllib.request as U, urllib.parse as P
 from concurrent.futures import ThreadPoolExecutor
 from . import ksic
-ROOT = pathlib.Path(__file__).parents[2]; CACHE = ROOT / ".cache"; PX = CACHE / "px"
+import paths, progress
+ROOT, OUT, CACHE, STATE = paths.ROOT, paths.OUT, paths.CACHE, paths.STATE; PX = CACHE / "px"
 SECTOR_US = {"Information Technology": "정보기술", "Communication Services": "커뮤니케이션", "Consumer Discretionary": "경기소비재", "Consumer Staples": "필수소비재", "Financials": "금융", "Industrials": "산업재",
              "Health Care": "헬스케어", "Energy": "에너지", "Materials": "소재", "Utilities": "유틸리티", "Real Estate": "부동산"}
 BENCH = {"KR": "^KS11", "US": "^GSPC"}
@@ -14,16 +15,16 @@ def universe(mk):
         for line in (ROOT / "pipeline/scan/universe_kr.txt").read_text(encoding="utf-8").splitlines():
             m = re.match(r"\[(.+?)\] (.+)", line)
             if m: out += [dict(id=x.split(" ", 1)[0], name=x.split(" ", 1)[1], sector=m[1], exch="KOSPI" if x.split(" ", 1)[0].endswith("KS") else "KOSDAQ") for x in m[2].split(", ")]
-        f = ROOT / "pipeline/data/listed.json"; have = {r["id"][:6] for r in out}
+        f = STATE / "listed.json"; have = {r["id"][:6] for r in out}
         if f.exists():                                         # 나머지 상장사 전부. 섹터는 DART 업종코드로 나눈다
-            for c, v in json.loads(f.read_text()).items():
+            for c, v in json.loads(f.read_text(encoding="utf-8")).items():
                 if v["m"] in "YK" and c not in have: out.append(dict(id=c + (".KS" if v["m"] == "Y" else ".KQ"), name=v["n"], sector=ksic.sector(v["i"], v["n"]), exch="KOSPI" if v["m"] == "Y" else "KOSDAQ"))
         return out, "국내 상장사 전체(DART 기준, 코스피·코스닥 보통주)"
     f = CACHE / "sp500.csv"
     try:
-        t = http("https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv").decode(); assert t.count("\n") > 400; f.parent.mkdir(exist_ok=True); f.write_text(t)
-    except Exception as e: print("S&P 500 목록은 저장본 사용", type(e).__name__); t = f.read_text()
-    ko = {m[0]: m[1] for c in json.loads((ROOT / "web/data/config.json").read_text())["sectors"].values() for m in c["members"]}
+        t = http("https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv").decode(); assert t.count("\n") > 400; f.parent.mkdir(exist_ok=True); f.write_text(t, encoding="utf-8")
+    except Exception as e: print("S&P 500 목록은 저장본 사용", type(e).__name__); t = f.read_text(encoding="utf-8")
+    ko = {m[0]: m[1] for c in json.loads((ROOT / "web/data/config.json").read_text(encoding="utf-8"))["sectors"].values() for m in c["members"]}
     return [dict(id=r["Symbol"].replace(".", "-"), name=ko.get(r["Symbol"].replace(".", "-"), r["Security"]), sector=SECTOR_US[r["GICS Sector"]], exch=r["Exchange"], cik=int(r["CIK"])) for r in csv.DictReader(io.StringIO(t))], "S&P 500 현재 편입 종목"
 def bars(t, rng):
     r = json.loads(http(f"https://query1.finance.yahoo.com/v8/finance/chart/{P.quote(t)}?range={rng}&interval=1d"))["chart"]["result"][0]
@@ -40,9 +41,9 @@ def missing(t):
     f = PX / (re.sub(r"[^A-Za-z0-9.-]", "_", t) + ".miss"); return f.exists() and time.time() - f.stat().st_mtime < 5 * 86400
 def update(ids, full="2y", workers=8):
     """증분 갱신. 겹치는 구간의 종가가 달라졌으면(액면분할 등) 전체를 다시 받는다."""
-    PX.mkdir(parents=True, exist_ok=True); bad = []
+    PX.mkdir(parents=True, exist_ok=True); bad = []; go = [i for i in ids if not missing(i)]; pg = progress.Progress("시세", len(ids)); pg.add("skip", len(ids) - len(go))
     def one(t):
-        f = PX / (re.sub(r"[^A-Za-z0-9.-]", "_", t) + ".json"); old = json.loads(f.read_text()) if f.exists() else None
+        f = PX / (re.sub(r"[^A-Za-z0-9.-]", "_", t) + ".json"); old = json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
         for k in range(3):
             try:
                 if old:
@@ -50,17 +51,17 @@ def update(ids, full="2y", workers=8):
                     if same and all(abs(new[d][3] / old["b"][d][3] - 1) < .003 for d in same): b = {**old["b"], **new}
                     else: b, meta = bars(t, full)
                 else: b, meta = bars(t, full)
-                keep = sorted(b)[-520:]; f.write_text(json.dumps(dict(t=t, meta=meta, at=int(time.time()), b={d: b[d] for d in keep}), separators=(",", ":"))); return
+                keep = sorted(b)[-520:]; f.write_text(json.dumps(dict(t=t, meta=meta, at=int(time.time()), b={d: b[d] for d in keep}), separators=(",", ":")), encoding="utf-8"); pg.add(); return
             except urllib.error.HTTPError as e:
                 err = e
                 if e.code == 404: f.with_suffix("").with_name(f.name[:-5] + ".miss").touch(); break      # 출처에 없는 종목. 5일 뒤 다시 확인
                 time.sleep(4 * (k + 1))
             except Exception as e: err = e; time.sleep(2 * (k + 1))
-        bad.append((t, str(err)[:80]))
-    with ThreadPoolExecutor(workers) as ex: list(ex.map(one, [i for i in ids if not missing(i)]))
+        bad.append((t, str(err)[:80])); pg.add("fail")
+    with ThreadPoolExecutor(workers) as ex: list(ex.map(one, go))
     return bad
 def read(t):
-    f = PX / (re.sub(r"[^A-Za-z0-9.-]", "_", t) + ".json"); return json.loads(f.read_text()) if f.exists() else None
+    f = PX / (re.sub(r"[^A-Za-z0-9.-]", "_", t) + ".json"); return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
 
 
 def provisional(t, day, live):

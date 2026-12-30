@@ -1,13 +1,14 @@
 """가설 엔진.  수립 → 과거 데이터 사전 검증 → 실전 검증(전진 추적) → 확인/불일치,  근거가 약하면 보류.
 원칙: ① 판정 기준·기한은 시작할 때 고정하고 바꾸지 않는다 ② 신호는 그 시점에 이미 확정된 값만 쓴다 ③ 장중 값은 판정에 쓰지 않는다."""
+import paths
 import json, pathlib, bisect, time, datetime as D
-W = pathlib.Path(__file__).parent.parent / "web/data"
+W = paths.OUT
 MIN_N, PASS_HIT, EDGE, FAIL_HIT = 8, 0.55, 0.05, 0.45      # 사전 검증 문턱: 표본 8회, 적중 55%, 평소보다 5%p 높을 것 / 45% 미만이면 기각
 LOOK = 252                                                  # 재현 시작 전에 필요한 거래일
 S = {}
 def load():
     S.clear()
-    for s in json.loads((W / "series.json").read_text())["series"]:
+    for s in json.loads((W / "series.json").read_text(encoding="utf-8"))["series"]:
         d, v = s["d"], s["v"]
         if s.get("live") and d and d[-1] == s["live"]: d, v = d[:-1], v[:-1]
         S[s["id"]] = {**s, "d": d, "v": v}
@@ -122,23 +123,23 @@ def step(state, day, replay, T):
 def analyst(state, day):
     """뉴스로 세운 가설(pipeline/analyst.json). 과거 통계 대신 근거 기사를 붙이고, 판정은 같은 규칙으로 한다."""
     f = pathlib.Path(__file__).parent / "analyst.json"
-    for a in json.loads(f.read_text()) if f.exists() else []:
+    for a in json.loads(f.read_text(encoding="utf-8")) if f.exists() else []:
         if any(x["tid"] == a["id"] for x in state["trials"]): continue
         if a["target"] not in S or S[a["target"]]["d"][-1] < a["start"]: continue
         x = dict(tid=a["id"], title=a["title"], why=a["why"], target=a["target"], bench=a.get("bench"), h=a["h"], sign=a["sign"], start=a["start"], crit=crit(a, a["target"]), tags=a["tags"], src=a["src"], against=a.get("against"), status="open", replay=False, by="news")
         settle(x, day); state["trials"].append(x)
 def main():
     load(); T = templates(); f = W / "hypotheses.json"; cal = S["^KS11"]["d"]
-    state = json.loads(f.read_text()) if f.exists() else None
+    state = json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
     if not state:                                            # 최초 1회: 최근 구간을 당시 데이터만으로 재현
         state = {"trials": [], "since": None}; days = cal[LOOK:]
         for d in days[:-1]: step(state, d, True, T)
         state["replay_from"] = days[0]; state["since"] = cal[-1]
     last = max(S["^KS11"]["d"][-1], S["^GSPC"]["d"][-1])
     step(state, last, False, T); analyst(state, last); state["at"] = int(time.time())
-    old = json.loads(f.read_text()) if f.exists() else {}
+    old = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
     if {k: v for k, v in old.items() if k != "at"} == json.loads(json.dumps({k: v for k, v in state.items() if k != "at"})): return old    # 새로 확정된 값이 없으면 파일을 건드리지 않는다
-    f.write_text(json.dumps(state, ensure_ascii=False, separators=(",", ":")))
+    f.write_text(json.dumps(state, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return state
 if __name__ == "__main__":
     s = main()

@@ -22,7 +22,7 @@ jobs:
         with: { python-version: "3.13" }
       - run: pip install -q "numpy>=2,<3"
       - name: 계산식 시험
-        run: python -m unittest discover -s tests && node --test
+        run: python -m unittest discover -s tests -p "test_s*.py" && node --test
       - name: 일별 시세 저장소(저장소에 올리지 않는 작업용 자료)
         uses: actions/cache@v4
         with: { path: .cache, key: "px-${{ github.run_id }}", restore-keys: px- }
@@ -51,6 +51,9 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -q -m "날짜별 순위와 판정 기록" && git stash -q && git pull -q --rebase && git push -q; git stash pop -q || true
           fi
+      - name: 개인용 자료가 섞이지 않았는지 확인
+        run: |
+          if [ -n "$(find web \( -name '*.tdbk' -o -name '*.db' -o -name 'listing.json' -o -path '*/data/flow*' -o -iname '*appkey*' -o -iname '*secretkey*' \) -print -quit)" ]; then echo "개인용 파일이 있어 배포를 멈춥니다"; exit 1; fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: web }

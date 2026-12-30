@@ -86,3 +86,6 @@ python tests/ui.py                     # 브라우저 동작(playwright 필요, 
 문제가 생긴 커밋을 `git revert <커밋>`으로 되돌려 push하면 이전 화면이 다시 배포된다. `web/data/scan/hist/`는 그날의 기록이므로 지우지 않는다.
 
 문서: [진행 상황](docs/PROGRESS.md), [요구사항 체크리스트](docs/CHECKLIST.md), [산식](docs/METHOD.md), [데이터·API](docs/DATA_API.md)
+
+## 개인용(내 PC 전용)
+`desk/`와 `setup/`은 같은 화면을 내 노트북에서 혼자 쓰기 위한 로컬 서버·수급 수집·백업이다. 설치와 사용법은 [docs/DESK.md](docs/DESK.md). 개인 자료·수급·백업·인증키는 이 저장소와 배포 결과에 들어가지 않는다.

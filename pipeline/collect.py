@@ -1,8 +1,9 @@
 """시세(Yahoo Finance)와 미국 금리(미 재무부, 한국은행)를 받아 web/data/series.json 에 저장.
 일부 수집이 실패하면 직전 값을 유지하고 stale 로 표시한다."""
+import paths
 import json, csv, io, os, time, datetime as D, urllib.request as U, urllib.parse as P, pathlib
 from universe import YAHOO, TREASURY
-OUT = pathlib.Path(__file__).parent.parent / "web/data/series.json"
+OUT = paths.OUT / "series.json"
 def get(u):
     for i in range(3):
         try: return U.urlopen(U.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=40).read().decode()
@@ -17,7 +18,7 @@ def yahoo(t, rng="2y"):
     p = m["currentTradingPeriod"]["regular"]; now = time.time()
     return d, last if p["start"] <= now < p["end"] else None, m["regularMarketTime"], m.get("longName") or m.get("shortName") or t
 def main():
-    old = {s["id"]: s for s in json.loads(OUT.read_text())["series"]} if OUT.exists() else {}
+    old = {s["id"]: s for s in json.loads(OUT.read_text(encoding="utf-8"))["series"]} if OUT.exists() else {}
     res, bad = [], []
     def add(i, fn, base):
         try: res.append({"id": i, **base, **fn()})
@@ -30,7 +31,7 @@ def main():
             return {"full": full, "at": at, "live": live, "d": k, "v": [round(d[x], 4) for x in k]}   # live: 장중(미확정) 날짜
         add(t, f, dict(name=n, grp=g, region=r, unit=u, src="Yahoo Finance")); time.sleep(.2)
     have = {l[0] for l in YAHOO}                     # 섹터 대표 종목(1년치). 관심종목과 겹치면 건너뛴다
-    for sid, c in json.loads((OUT.parent / "config.json").read_text())["sectors"].items():
+    for sid, c in json.loads((OUT.parent / "config.json").read_text(encoding="utf-8"))["sectors"].items():
         for t, n in c["members"]:
             if t in have: continue
             have.add(t); kr = t.endswith((".KS", ".KQ"))
@@ -64,7 +65,7 @@ def main():
                 x = ecos.fetch(stat, cyc, item, 730); return {"full": f"ECOS {stat} {item}", "live": None, "d": [a for a, _ in x], "v": [b for _, b in x]}
             add(i, f, dict(name=n, grp="rate", region="KR", unit="%", src="한국은행 ECOS"))
     if len(bad) > len(YAHOO) // 2: raise SystemExit("절반 이상 수집 실패 — 기존 데이터를 유지합니다")
-    OUT.write_text(json.dumps({"at": int(time.time()), "failed": bad, "series": res}, ensure_ascii=False, separators=(",", ":")))
+    OUT.write_text(json.dumps({"at": int(time.time()), "failed": bad, "series": res}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return res
 if __name__ == "__main__":
     for s in main(): print(s["id"], s["name"], "|", s["full"], s["d"][0], len(s["d"]), list(zip(s["d"], s["v"]))[-2:], s["live"] or "")
