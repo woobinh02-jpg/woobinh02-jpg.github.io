@@ -7,10 +7,10 @@ OUT, FIN = S.ROOT / "web/data/dart_all.json", S.ROOT / "web/data/dart_fin.json";
 def main():
     if not os.getenv("DART_API_KEY"): return print("DART 키 없음, 건너뜀")
     old = json.loads(KEEP.read_text()) if KEEP.exists() else {}; today = D.datetime.now(D.timezone(D.timedelta(hours=9))).date(); ids = {r["id"][:6]: r["id"] for r in S.universe("KR")[0]}
-    code = old.get("code") or {}
+    code = old.get("code") or {}; grown = old.get("n", 0) < len(ids) * .95      # 종목군이 넓어지면 공시와 실적을 처음부터 다시 받는다
     if len(code) < len(ids) * .9:
         z = zipfile.ZipFile(io.BytesIO(dart.api("corpCode.xml"))); code = {(c.findtext("stock_code") or "").strip(): c.findtext("corp_code").strip() for c in X.fromstring(z.read(z.namelist()[0])).iter("list") if (c.findtext("stock_code") or "").strip() in ids}
-    back = {v: ids[k] for k, v in code.items()}; fil = {}; since = str(today - D.timedelta(days=DAYS)); redo = today - D.timedelta(days=2 if old.get("fil") else DAYS)
+    back = {v: ids[k] for k, v in code.items()}; fil = {}; since = str(today - D.timedelta(days=DAYS)); redo = today - D.timedelta(days=2 if old.get("fil") and not grown else DAYS)
     for i, x in old.get("fil", {}).items(): fil[i] = [f for f in x if since <= f["d"] < str(redo)]
     n = 0
     for cls in "YK":
@@ -26,7 +26,7 @@ def main():
             page += 1; time.sleep(.05)
     for i in fil: fil[i] = sorted({f["u"]: f for f in fil[i]}.values(), key=lambda f: f["u"], reverse=True)[:12]
     fin, fin_at = old.get("fin", {}), old.get("fin_at", 0)
-    if time.time() - fin_at > 20 * 3600 or not fin:
+    if time.time() - fin_at > 20 * 3600 or not fin or grown:
         cs = list(back); box = {}
         for y in (today.year - 2, today.year - 1, today.year):
             for rc, q in dart.Q:
@@ -51,6 +51,6 @@ def main():
                 if x: new[back[c]] = dict(q=x, eq=eq)
         finally: dart.js = one
         if len(new) >= len(fin) * .8 or not fin: fin, fin_at = new, int(time.time())
-    res = dict(at=int(time.time()), fin_at=fin_at, fil=fil, fin=fin); KEEP.parent.mkdir(exist_ok=True); KEEP.write_text(json.dumps(dict(res, code=code), ensure_ascii=False)); FIN.write_text(json.dumps(fin, ensure_ascii=False, separators=(",", ":"))); OUT.write_text(json.dumps(dict(at=res["at"], fil={i: x[:6] for i, x in fil.items()}), ensure_ascii=False, separators=(",", ":")))
+    res = dict(at=int(time.time()), fin_at=fin_at, fil=fil, fin=fin); KEEP.parent.mkdir(exist_ok=True); KEEP.write_text(json.dumps(dict(res, code=code, n=len(ids)), ensure_ascii=False)); FIN.write_text(json.dumps(fin, ensure_ascii=False, separators=(",", ":"))); OUT.write_text(json.dumps(dict(at=res["at"], fil={i: x[:6] for i, x in fil.items()}), ensure_ascii=False, separators=(",", ":")))
     s = fin.get("005930.KS"); print(f"공시 요청 {n}회, 공시 있는 종목 {len(fil)}, 실적 {len(fin)}/{len(ids)}, 자본 {sum(bool(v['eq']) for v in fin.values())}, 삼성전자", s and (s["q"][-1], s["eq"]))
 if __name__ == "__main__": main()
