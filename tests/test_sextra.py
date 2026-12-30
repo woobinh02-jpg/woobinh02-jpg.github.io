@@ -17,7 +17,7 @@ class Extra(unittest.TestCase):
         with mock.patch.object(X, "portal", return_value=xml), mock.patch.object(X, "HS", X.HS[:1]): s = X.customs()
         self.assertEqual((s[0]["d"], s[0]["v"], s[1]["v"]), (["2026-10"], [6.0], [8.0]))      # 두 번(1년씩) 불러 같은 달이 겹치면 합쳐지므로 시험에서는 두 배
     def test_no_key(self):
-        with tempfile.TemporaryDirectory() as t, mock.patch.object(X, "OUT", pathlib.Path(t) / "extra.json"), mock.patch.object(X, "INBOX", pathlib.Path(t)), mock.patch.object(X, "get", side_effect=OSError("끊김")), mock.patch.dict(os.environ, {}, clear=False), mock.patch("builtins.print"):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(X, "OUT", pathlib.Path(t) / "extra.json"), mock.patch.object(X, "INBOX", pathlib.Path(t)), mock.patch.object(X.paths, "CACHE", pathlib.Path(t) / "none"), mock.patch.object(X, "get", side_effect=OSError("끊김")), mock.patch.dict(os.environ, {}, clear=False), mock.patch("builtins.print"):
             [os.environ.pop(k, None) for k in ("DATA_GO_KR_SERVICE_KEY", "KOSIS_API_KEY", "EIA_API_KEY", "FRED_API_KEY")]; (pathlib.Path(t) / "customs.csv").write_text("자료이름,날짜,값\n변압기,2026-11,5", encoding="utf-8"); X.main(); z = {s["id"]: s for s in json.loads(X.OUT.read_text(encoding="utf-8"))["src"]}
         self.assertEqual((z["kofia"]["st"], z["customs"]["st"], z["fsi"]["st"], z["tsmc"]["st"]), ("key", "csv", "fail", "hand"))
 class Case(unittest.TestCase):

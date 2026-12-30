@@ -173,7 +173,7 @@ def inbox(text):
 def main(only=None):
     try: old = json.loads((OUT if OUT.exists() else paths.CACHE / "extra.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): old = dict(src=[], series=[])
-    o0 = {x["id"]: x for x in old["src"]}; keep = {}; [keep.setdefault(s["src"], []).append(s) for s in old["series"]]; src, ser = [], []; now = int(time.time()); today = D.datetime.now(KST).date()
+    o0 = {x["id"]: x for x in old["src"]}; keep = {}; [keep.setdefault(s["src"], []).append(s) for s in old["series"] if not s.get("hand")]; src, ser = [], []; now = int(time.time()); today = D.datetime.now(KST).date()      # 파일로 넣은 값은 매번 파일에서 다시 읽는다
     for id, (n, use, url, f, k, free, when, late) in SRC.items():
         a = o0.get(id, {}); st, msg, new = "ok", "", None
         hand = INBOX / f"{id}.csv"
