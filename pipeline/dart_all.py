@@ -13,7 +13,7 @@ def load(p): return json.loads(p.read_text(encoding="utf-8")) if p.exists() else
 def dump(p, o): t = p.with_name(p.name + ".tmp"); t.write_text(json.dumps(o, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"); S.paths.swap(t, p)      # 쓰다 끊겨도 앞 결과가 남는다
 def corp_codes(ids):
     f = S.CACHE / "corp_code.json"; code = {k: v for k, v in (load(f) or load(KEEP).get("code") or {}).items() if k in ids}
-    if len(code) < len(ids) * .98 and (not f.exists() or time.time() - f.stat().st_mtime > 86400):
+    if len(code) < len(ids) and (not f.exists() or time.time() - f.stat().st_mtime > 86400):
         z = zipfile.ZipFile(io.BytesIO(dart.api("corpCode.xml"))); code = {(c.findtext("stock_code") or "").strip(): c.findtext("corp_code").strip() for c in X.fromstring(z.read(z.namelist()[0])).iter("list") if (c.findtext("stock_code") or "").strip() in ids}; dump(f, code)
     return code
 def base():
@@ -45,7 +45,7 @@ def filings():
     for i in fil: fil[i] = sorted({f["u"]: f for f in fil[i]}.values(), key=lambda f: f["u"], reverse=True)[:12]
     dump(KEEP, dict(at=int(time.time()), fil=fil, fil_n=len(ids), upto=str(today))); dump(OUT, dict(at=int(time.time()), since=since, n=len(ids), fil={i: x[:6] for i, x in fil.items() if x}))
     if S.paths.LOCAL: dump(ARCH, arch)                      # 접수번호가 열쇠라 중복되지 않고, 정정 공시는 별도 접수번호로 함께 남는다
-    print(f"공시 요청 {n}회, 기간 {redo}~{today}, 최근 {DAYS}일 공시 있는 종목 {sum(bool(x) for x in fil.values())}" + (f", 보관 {len(arch)}건" if arch else ""))
+    print(f"공시 요청 {n}회, 기간 {redo}~{today}, 최근 {DAYS}일 공시 있는 종목 {sum(bool(x) for x in fil.values())}" + (f", 보관 {len(arch)}건" if S.paths.LOCAL else ""))
 def fins():
     today, ids, back = base(); old = load(KEEPF) or {k: v for k, v in load(KEEP).items() if k in ("fin", "fin_at", "n")}; grown = old.get("n", 0) < len(ids) * .95; fin, fin_at = old.get("fin", {}), old.get("fin_at", 0); full = True; none = old.get("none", [])
     if time.time() - fin_at > 20 * 3600 or not fin or grown:
