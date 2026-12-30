@@ -35,4 +35,11 @@ class Keep(unittest.TestCase):
             with mock.patch.object(R, "OUT", t / "out"), mock.patch.object(R, "KEEP", k), mock.patch.object(R, "build", side_effect=RuntimeError("시험")), mock.patch.object(sys, "argv", ["run"]): R.main()
             s.assertEqual((t / "out/latest-KR.json").read_text(), '{"ok":1}')
     def test_saved_not_overwritten(s): s.assertIn("if not f.exists():", pathlib.Path(R.__file__).read_text())
+class OldDates(unittest.TestCase):
+    def test_before_1970(self):
+        """윈도우에서 IBM·코카콜라·S&P 500 이 모두 실패했던 원인"""
+        import paths
+        self.assertEqual(str(paths.utc(-252322200).date()), "1962-01-02"); self.assertEqual(str(paths.utc(0)), "1970-01-01 00:00:00+00:00")
+
+
 if __name__ == "__main__": unittest.main()

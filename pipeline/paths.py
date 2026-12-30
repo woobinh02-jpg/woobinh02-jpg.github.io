@@ -1,5 +1,8 @@
 """저장 위치. 기본은 저장소 안이고, 개인용(desk)은 환경변수로 사용자 데이터 폴더를 지정한다. 코드 폴더에는 개인 자료를 쓰지 않는다."""
-import os, pathlib, time
+import datetime, os, pathlib, time
+def utc(ts):
+    """유닉스 시각 → UTC. 윈도우의 fromtimestamp 는 1970년 이전(음수)에서 오류가 나므로 더해서 구한다"""
+    return datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(seconds=ts)
 def swap(t, p):
     """다 쓴 파일로 한 번에 바꾼다. 윈도우에서 화면이 읽는 순간과 겹치면 잠깐 기다린다"""
     for i in range(12):

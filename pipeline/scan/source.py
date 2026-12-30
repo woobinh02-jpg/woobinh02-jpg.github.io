@@ -28,7 +28,7 @@ def universe(mk):
     return [dict(id=r["Symbol"].replace(".", "-"), name=ko.get(r["Symbol"].replace(".", "-"), r["Security"]), sector=SECTOR_US[r["GICS Sector"]], exch=r["Exchange"], cik=int(r["CIK"])) for r in csv.DictReader(io.StringIO(t))], "S&P 500 현재 편입 종목"
 def bars(t, rng):
     r = json.loads(http(f"https://query1.finance.yahoo.com/v8/finance/chart/{P.quote(t)}?range={rng}&interval=1d"))["chart"]["result"][0]
-    m, q = r["meta"], r["indicators"]["quote"][0]; off = m["gmtoffset"]; day = lambda x: str(D.datetime.fromtimestamp(x + off, D.timezone.utc).date()); p = m["currentTradingPeriod"]["regular"]
+    m, q = r["meta"], r["indicators"]["quote"][0]; off = m["gmtoffset"]; day = lambda x: str(paths.utc(x + off).date()); p = m["currentTradingPeriod"]["regular"]
     live = day(m["regularMarketTime"]) if p["start"] <= time.time() < p["end"] + 1200 else None        # 장중이거나 마감 20분 안이면 확정치로 보지 않는다
     out = {}
     for i, ts in enumerate(r["timestamp"]):
@@ -69,7 +69,7 @@ def provisional(t, day, live):
     r = json.loads(http(f"https://query1.finance.yahoo.com/v8/finance/chart/{P.quote(t)}?range=5d&interval=30m"))["chart"]["result"][0]
     m, q, off = r["meta"], r["indicators"]["quote"][0], r["meta"]["gmtoffset"]; by = {}
     for i, ts in enumerate(r.get("timestamp") or []):
-        z = D.datetime.fromtimestamp(ts + off, D.timezone.utc)
+        z = paths.utc(ts + off)
         if q["close"][i]: by.setdefault(str(z.date()), []).append((z.strftime("%H:%M"), q["open"][i], q["high"][i], q["low"][i], q["close"][i], q["volume"][i] or 0))
     if day not in by: return None
     x = by[day]; cut = x[-1][0]; old = read(t)["b"]; vol = sum(b[5] for b in x); k = []
@@ -84,4 +84,4 @@ def market_clock(mk):
     """벤치마크 기준 (마지막 거래일, 장중 여부, 시세 시각)"""
     m = json.loads(http(f"https://query1.finance.yahoo.com/v8/finance/chart/{P.quote(BENCH[mk])}?range=1d&interval=1d"))["chart"]["result"][0]["meta"]
     p = m["currentTradingPeriod"]["regular"]
-    return str(D.datetime.fromtimestamp(m["regularMarketTime"] + m["gmtoffset"], D.timezone.utc).date()), p["start"] <= time.time() < p["end"] + 1200, m["regularMarketTime"]
+    return str(paths.utc(m["regularMarketTime"] + m["gmtoffset"]).date()), p["start"] <= time.time() < p["end"] + 1200, m["regularMarketTime"]

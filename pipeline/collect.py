@@ -12,7 +12,7 @@ def get(u):
 def yahoo(t, rng="2y"):
     r = json.loads(get(f"https://query1.finance.yahoo.com/v8/finance/chart/{P.quote(t)}?range={rng}&interval=1d"))["chart"]["result"][0]
     m, off = r["meta"], r["meta"]["gmtoffset"]
-    day = lambda x: str(D.datetime.fromtimestamp(x + off, D.timezone.utc).date())
+    day = lambda x: str(paths.utc(x + off).date())
     d = {day(a): c for a, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if c}
     last = day(m["regularMarketTime"]); d[last] = m["regularMarketPrice"]
     p = m["currentTradingPeriod"]["regular"]; now = time.time()
