@@ -1,4 +1,4 @@
-# Thesis Desk
+# Market Screener
 
 사이트: https://woobinh02-jpg.github.io
 

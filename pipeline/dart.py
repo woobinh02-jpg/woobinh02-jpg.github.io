@@ -4,7 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 from universe import YAHOO
 OUT = pathlib.Path(__file__).parent.parent / "web/data/dart.json"
 KEY = os.getenv("DART_API_KEY")
-LIVE = "https://woobinh02-jpg.github.io/data/dart.json"      # 직전 배포본을 재사용해 하루 한 번만 실적을 새로 받는다
+_o, _r = (os.getenv("GITHUB_REPOSITORY") or "woobinh02-jpg/woobinh02-jpg.github.io").lower().split("/")
+LIVE = f"https://{_o}.github.io/" + ("" if _r == f"{_o}.github.io" else _r + "/") + "data/dart.json"      # 직전 배포본을 재사용해 하루 한 번만 실적을 새로 받는다
 NOISE = "소유상황보고서"
 Q = [("11013", 1), ("11012", 2), ("11014", 3), ("11011", 4)]
 def api(path, **a): return U.urlopen(f"https://opendart.fss.or.kr/api/{path}?" + P.urlencode(dict(crtfc_key=KEY, **a)), timeout=40).read()

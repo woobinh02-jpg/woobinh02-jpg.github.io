@@ -28,12 +28,13 @@ export function actual(log,ser){
     while(k<L.length&&L[k].d<=d){const l=L[k++];if(l.act==='del')delete w[l.id];else w[l.id]=l.w??1}}
   return {d:D,v:V}}
 /* ---- 백업 ---- */
+/* 'thesis-desk'와 td.* 는 예전 이름이지만 기존 기록·백업이 계속 열리도록 바꾸지 않는다 */
 export const dump=()=>JSON.stringify({app:'thesis-desk',v:1,at:new Date().toISOString(),data:store()},null,1);
 const isDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d));
 const SAFE=/^[A-Za-z0-9.^=\-:가-힣·& ]{1,60}$/;
 export function validate(text){
   const err=[];let j;try{j=JSON.parse(text)}catch{return {err:['JSON 형식이 아닙니다']}}
-  if(j?.app!=='thesis-desk'||j.v!==1||typeof j.data!=='object'||!j.data)return {err:['Thesis Desk 백업 파일이 아닙니다']};
+  if(j?.app!=='thesis-desk'||j.v!==1||typeof j.data!=='object'||!j.data)return {err:['Market Screener 백업 파일이 아닙니다']};
   const b=blank(),d=j.data,o={...b};for(const k in b)if(k in d&&(b[k]===null||Array.isArray(b[k])===Array.isArray(d[k])))o[k]=d[k];
   o.groups=(Array.isArray(o.groups)?o.groups:[]).filter(g=>g&&typeof g.name==='string'&&Array.isArray(g.items)).map(g=>{const seen=new Set(),items=g.items.filter(i=>{const ok=i&&typeof i.id==='string'&&SAFE.test(i.id)&&!seen.has(i.id);if(!ok)err.push(`그룹 '${g.name}'에서 잘못되거나 중복된 항목 1건 제외`);else seen.add(i.id);return ok}).map(i=>({id:i.id,name:String(i.name??i.id).slice(0,60),memo:String(i.memo??''),d:isDate(i.d)?i.d:null,px:isFinite(i.px)?i.px:null,bpx:isFinite(i.bpx)?i.bpx:null,w:i.w>=0?+i.w:1}));return {id:String(g.id||uid()),name:g.name.slice(0,40),items,log:(Array.isArray(g.log)?g.log:[]).filter(l=>l&&isDate(l.d)&&typeof l.id==='string')}});
   if(!o.groups.length)o.groups=b.groups;

@@ -22,7 +22,7 @@ function resolve(h){h=ALIAS[h]??h;if(PAGES[h])return PAGES[h];
   return homePage}
 export async function refresh(){if(!ready)return;const n=++seq,main=$('#main'),f=document.activeElement,fk=f&&main.contains(f)?(f.dataset.f?`[data-f="${f.dataset.f}"]`:f.dataset.v?`[data-v="${CSS.escape(f.dataset.v)}"]`:f.dataset.sort?`[data-sort="${CSS.escape(f.dataset.sort)}"]`:null):null,pos=f?.selectionStart,open=$$('details[open][data-note]',main).map(d=>d.dataset.note),wx=$$('.gridw',main).map(g=>g.scrollLeft);
   try{main.innerHTML=page.html()}catch(e){console.error(e);main.innerHTML='<p class="empty" data-state="fail">화면을 그리지 못했습니다. 새로고침하세요.</p>'}
-  document.title=(page.title==='홈'?'':page.title+' | ')+'Thesis Desk';$$('[data-tab]').forEach(a=>a.dataset.tab===page.tab?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+  document.title=(page.title==='홈'?'':page.title+' | ')+'Market Screener';$$('[data-tab]').forEach(a=>a.dataset.tab===page.tab?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
   open.forEach(i=>{const d=$(`[data-note="${i}"]`,main);if(d)d.open=true});$$('.gridw',main).forEach((g,i)=>g.scrollLeft=wx[i]||0);if(fk){const e=$(fk,main);if(e){e.focus({preventScroll:true});if(pos!=null&&e.type==='search')e.setSelectionRange(pos,pos)}}
   tape();drawNews();draw();try{const r=await page.after?.();if(r==='again'&&n===seq)return refresh()}catch(e){console.error(e)}}
 /* 앞뒤로 갈 때 스크롤 위치 되돌리기 */
