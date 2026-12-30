@@ -137,7 +137,7 @@ def main():
     s = open_server(); info = place.RUN / "server.json"; place.write(info, json.dumps(dict(port=s.server_address[1], pid=os.getpid(), token=TOKEN))); print("열림", s.server_address)
     if "--quiet" not in sys.argv:
         if not (place.OUT / "scan/latest-KR.json").exists(): spawn("desk.jobs", "now")
-        elif place.machine()["auto"]: spawn("desk.jobs", "auto")                     # 꺼져 있던 동안의 것을 보충
+        elif place.machine()["auto"]: schedule.upgrade(); spawn("desk.jobs", "auto")                     # 꺼져 있던 동안의 것을 보충
     try: s.serve_forever()
     except KeyboardInterrupt: pass
     finally: s.server_close(); info.unlink(missing_ok=True); lock.__exit__()

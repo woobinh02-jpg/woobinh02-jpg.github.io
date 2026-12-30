@@ -6,7 +6,7 @@ import {store,save,newId,scope,idsOf,scopeName,addGroup,addTo} from './store.js'
 import {infoOf} from './watch.js';import {toast,refresh} from './main.js';
 import {p,money,price,stage,star,link,empty,segs,sel,vs,keep,grid,asof} from './ui.js';
 import {ITEMS,BY,CATS,unit,scale,fresh,label,valueOf,search,clean,spread,finOf} from './cond.js';
-export const topTabs=k=>`<div class="tabs" role="navigation" aria-label="탐색기 보기">${[['scan','주도주 순위'],['screen','조건 검색']].map(([h,t])=>`<a href="#${h}" ${h===k?'aria-current="page"':''}>${t}</a>`).join('')}</div>`;
+export const topTabs=k=>`<div class="tabs" role="navigation" aria-label="탐색기 보기">${[['scan','주도주 순위'],['screen','조건 검색'],['guru','구루별 분석']].map(([h,t])=>`<a href="#${h}" ${h===k?'aria-current="page"':''}>${t}</a>`).join('')}</div>`;
 const blankM=()=>({L:[],mode:'all',need:2,sid:''});
 const state=()=>{const s=vs('scr',{mk:'KR',KR:blankM(),US:blankM(),cat:'시세',q:'',sec:'',exch:'',wide:0,bad:1,sort:'val',dir:-1});if(!s.ok){for(const m of ['KR','US'])s[m]={...blankM(),...s[m],L:clean(s[m]?.L)};Object.defineProperty(s,'ok',{value:1})}return s};
 const cur=()=>{const s=state();return s[s.mk]};

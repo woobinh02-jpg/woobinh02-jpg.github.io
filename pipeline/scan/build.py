@@ -96,7 +96,7 @@ class Market:
         if f["rshigh"][t, j] <= -10 and f["hi60"][t, j] > -5: o.append("가격은 고점권인데 상대강도는 약해짐")
         return o
     def row(s, t, j, detail=True):
-        f, r = s.f, s.rows[j]; g = lambda k, d=2: f1(f[k][t, j], d); z = s.st[j][t]; cy = z["cy"]; hist = s.rank[max(s.t0, t - 20):t, j]; n20 = t - max(s.t0, t - 20); top = hist <= TOP; gr, why = grade(s.total[t, j], s.sp[t, j], s.vp[t, j]) if s.ok[t, j] else (None, None); mc = f["mcap"][t, j]; A_, B_ = CAP[s.mk]
+        f, r = s.f, s.rows[j]; g = lambda k, d=2: f1(f[k][t, j], d); z = s.st[j][t]; cy = z["cy"]; hist = s.rank[max(s.t0, t - 20):t, j]; n20 = t - max(s.t0, t - 20); top = hist <= TOP; now20 = s.rank[max(s.t0, t - 19):t + 1, j] <= TOP; gr, why = grade(s.total[t, j], s.sp[t, j], s.vp[t, j]) if s.ok[t, j] else (None, None); mc = f["mcap"][t, j]; A_, B_ = CAP[s.mk]
         run = 0
         for x in s.rank[s.t0:t + 1, j][::-1]:
             if not x <= TOP: break
@@ -104,14 +104,21 @@ class Market:
         o = dict(id=r["id"], n=r["name"], s=r["sector"], x=r["exch"], ok=bool(s.ok[t, j]), rk=f1(s.rank[t, j], 0), pr=f1(s.rank[t - 1, j], 0) if t > s.t0 else None, sc=f1(s.total[t, j], 1), ps=f1(s.total[t - 1, j], 1) if t > s.t0 else None, g=gr, gw=why, cv=f1(s.cover[t, j], 0), k=[f1(s.comp[m[0]][t, j], 1) for m in MODEL],
             c=f1(s.C[t, j], 4), r1=g("r1"), r5=g("r5"), r20=g("r20"), r60=g("r60"), r120=g("r120"), r252=g("r252"), val=g("val", 0), v20=g("val20", 0), vr=g("vr"), vk=g("valrank", 0), vj=g("vjump", 0), mx1=g("mx1"), mx5=g("mx5"), mx20=g("mx20"), mx60=g("mx60"), sx5=g("sx5"), sx20=g("sx20"), **{f"bx{n}": f1((s.C[t, j] / s.C[t - n, j] - s.sidx[t, s.sec[j]] / s.sidx[t - n, s.sec[j]]) * 100) if t >= n and s.sn[t, s.sec[j]] >= 3 else None for n in (5, 20, 60)}, rsp=f1(np.nanmean([s.P["rstrend"][t, j], s.P["rshigh"][t, j]]) if not np.isnan(s.P["rstrend"][t, j]) else NAN, 0),
             hi=g("hi252", 1), hi60=g("hi60", 1), lo=g("lo252", 1), rsh=g("rshigh"), ch=g("ch120"), nh=bool(f["newhi"][t, j] == 1), dn=g("down"), mc=f1(mc, 0), cap=None if np.isnan(mc) else "대형" if mc >= A_ else "중형" if mc >= B_ else "소형", ma=[bool(s.C[t, j] > f[f"ma{n}"][t, j]) if np.isfinite(f[f"ma{n}"][t, j]) else None for n in (20, 60, 120, 200)],
-            st=int(z["stage"]), sn=z["note"], bo=None if not cy or cy.get("days") is None else dict(d=s.days[cy["at"]], n=cy["days"], line=f1(cy["line"], 4), c=f1(cy["close"], 4), r=f1(cy["ret"]), ck=cy["check"], redo=cy["redo"], corr=cy["n_corr"], cd=None if cy.get("corr1") is None else s.days[cy["corr1"]]), t20=int(top.sum()), run=run, fresh=None if n20 < 20 else bool(s.rank[t, j] <= TOP and not top.any()), risk=s.risks(t, j), role=s.role(t, j), first=r.get("first"))
+            st=int(z["stage"]), sn=z["note"], bo=None if not cy or cy.get("days") is None else dict(d=s.days[cy["at"]], n=cy["days"], line=f1(cy["line"], 4), c=f1(cy["close"], 4), r=f1(cy["ret"]), ck=cy["check"], redo=cy["redo"], corr=cy["n_corr"], cd=None if cy.get("corr1") is None else s.days[cy["corr1"]]), t20=int(now20.sum()), run=run, fresh=None if n20 < 20 else bool(s.rank[t, j] <= TOP and not top.any()), risk=s.risks(t, j), role=s.role(t, j), first=r.get("first"))
         if not s.ok[t, j]:
             from .score import CORE; miss = [k for k in CORE if np.isnan(f[k][t, j])]; o["low"] = bool(f["val20"][t, j] < s.minval); o["wy"] = "halt" if np.isnan(s.C[t, j]) else "low" if o["low"] else "short" if miss else "cover"; o["miss"] = "20일 평균 거래대금 10억 원 미만" if o["low"] else "당일 거래 없음" if np.isnan(s.C[t, j]) else ("이력 부족: " + ", ".join(miss) if miss else f"충족률 {s.cover[t, j]:.0f}%"); o["ref"] = int(np.sum(s.total[t][s.ok[t]] > s.total[t, j]) + 1) if np.isfinite(s.total[t, j]) else None
         return o
     def detail(s, t, j): return {k: [f1(s.f[k][t, j], 4 if abs(np.nan_to_num(s.f[k][t, j])) < 1000 else 0), f1(s.P[k][t, j], 1)] for _, _, _, vs in MODEL for k, *_ in vs}
     def breadth(s, t):
         f = s.f; r = f["r1"][t]; ok = ~np.isnan(r); n = int(ok.sum()); a = lambda k: (int(np.sum(s.C[t] > f[k][t])), int(np.sum(np.isfinite(f[k][t]) & ok))); hi = np.isfinite(f["hi252"][t]) & ok; v = np.sort(f["val"][t][ok])[::-1]
-        return dict(n=n, up=int((r[ok] > 0).sum()), dn=int((r[ok] < 0).sum()), hi=int(np.nansum(f["newhi"][t])), lo=int(np.nansum(f["newlo"][t])), hn=int(hi.sum()), ma20=a("ma20"), ma60=a("ma60"), ma200=a("ma200"), ew1=f1(np.nanmean(r)), ew5=f1(np.nanmean(f["r5"][t])), ew20=f1(np.nanmean(f["r20"][t])), b1=f1((s.B[t] / s.B[t - 1] - 1) * 100), b5=f1((s.B[t] / s.B[t - 5] - 1) * 100), b20=f1((s.B[t] / s.B[t - 20] - 1) * 100), val=f1(np.nansum(f["val"][t]), 0), top10=f1(v[:10].sum() / v.sum() * 100, 1) if n else None)
+        return dict(n=n, up=int((r[ok] > 0).sum()), dn=int((r[ok] < 0).sum()), hi=int(np.nansum(f["newhi"][t])), lo=int(np.nansum(f["newlo"][t])), hn=int(hi.sum()), ma20=a("ma20"), ma60=a("ma60"), ma200=a("ma200"), ew1=f1(np.nanmean(r)), ew5=f1(np.nanmean(f["r5"][t])), ew20=f1(np.nanmean(f["r20"][t])), b1=f1((s.B[t] / s.B[t - 1] - 1) * 100), b5=f1((s.B[t] / s.B[t - 5] - 1) * 100), b20=f1((s.B[t] / s.B[t - 20] - 1) * 100), val=f1(np.nansum(f["val"][t]), 0), top10=f1(v[:10].sum() / v.sum() * 100, 1) if n else None, **s.spread(t))
+    def spread(s, t):
+        """종목 간 등락 차이: 1일 수익률의 90백분위 − 10백분위(%p). 하루 상·하한을 크게 넘는 값은 기업행동으로 보고 뺀다. 20개 미만이면 내지 않는다"""
+        r = np.where(np.abs(s.f["r1"][t]) > ST.PARAM[s.mk]["jump"], NAN, s.f["r1"][t]); mc = s.f["mcap"][t]; A_, B_ = CAP[s.mk]
+        def q(m): x = r[m & ~np.isnan(r)]; return [f1(np.percentile(x, 90) - np.percentile(x, 10)), len(x)] if len(x) >= 20 else [None, len(x)]
+        return dict(dsp=q(np.ones(len(r), bool)), dcap={"대형": q(mc >= A_), "중형": q((mc >= B_) & (mc < A_)), "소형": q(mc < B_)}, rcap={k: [f1(np.nanmean(x)), len(x)] if len(x := r[m & ~np.isnan(r)]) >= 5 else [None, len(x)] for k, m in (("대형", mc >= A_), ("중형", (mc >= B_) & (mc < A_)), ("소형", mc < B_))})
+    def sec_spread(s, t, k):
+        r = s.f['r1'][t, s.sec == k]; r = r[~np.isnan(r) & (np.abs(r) <= ST.PARAM[s.mk]['jump'])]; return [f1(np.percentile(r, 90) - np.percentile(r, 10)), len(r)] if len(r) >= 10 else [None, len(r)]
     def turnover(s, t):
         a, b = ({j for j in np.where(s.rank[x] <= TOP)[0]} for x in (t, t - 1)); nm = lambda q: [s.rows[j]["id"] for j in sorted(q, key=lambda j: np.nan_to_num(s.rank[t, j], nan=9999))]
         return dict(keep=len(a & b), base=len(b), inn=nm(a - b), out=nm(b - a))

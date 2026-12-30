@@ -57,7 +57,7 @@ def build(mk):
     meta = dict(uni=uni); R = [M.row(T, j) for j in range(len(rows))]; R.sort(key=lambda r: (r["rk"] is None, r["rk"] or 0, -(r["sc"] or 0))); names = {r["id"]: r["name"] for r in rows}
     hb = [M.breadth(t) | dict(d=days[t]) for t in range(max(1, T - 119), T + 1)]
     latest = dict(mk=mk, ver=VERSION, at=int(time.time()), px_at=at, d=days[T], prev=days[T - 1], prov=prov, fin=days[fin], uni=uni, n=len(rows), valid=n_ok, ok=int(M.ok[T].sum()), mcap=int(np.isfinite(M.f["mcap"][T]).sum()), failed=[x[0] for x in bad][:50], nodata=len(nodata), minval=MIN_VAL[mk], top=TOP, bench=dict(id=S.BENCH[mk], c=f1(B[T]), **{f"r{n}": f1((B[T] / B[T - n] - 1) * 100) for n in (1, 5, 20, 60, 120)}),
-                  breadth=M.breadth(T), turn=M.turnover(T), secs=[dict(z, ix=[f1(x) for x in M.sidx[max(0, T - 259):T + 1, k]]) for z in M.sectors(T) for k in [z["ix"]]], hb=hb, rows=[slim(r) for r in R if r["ok"]], more=sum(not r["ok"] for r in R), out={k: sum(r.get("wy") == k for r in R) for k in ("halt", "low", "short", "cover")})
+                  breadth=M.breadth(T), turn=M.turnover(T), secs=[dict(z, dsp=M.sec_spread(T, z['ix']), ix=[f1(x) for x in M.sidx[max(0, T - 259):T + 1, k]]) for z in M.sectors(T) for k in [z["ix"]]], hb=hb, rows=[slim(r) for r in R if r["ok"]], more=sum(not r["ok"] for r in R), out={k: sum(r.get("wy") == k for r in R) for k in ("halt", "low", "short", "cover")})
     put(OUT / f"rest-{mk}.json", dict(at=latest["at"], d=days[T], rows=[slim(r) for r in R if not r["ok"]]))      # 순위에 없는 종목은 첫 화면 뒤에 받는다
     put(OUT / f"latest-{mk}.json", latest)
     put(OUT / f"detail-{mk}.json", dict(d=days[T], ver=VERSION, k={r["id"]: M.detail(T, j) for j, r in enumerate(rows) if np.isfinite(M.total[T, j])}))

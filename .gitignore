@@ -5,6 +5,11 @@ web/data/scan/*
 !web/data/scan/hist/
 web/data/dart_all.json
 web/data/dart_fin.json
+web/data/research.json
+web/data/deals.json
+web/data/f13.json
+web/data/fund-*.json
+web/data/guru/perf-*.json
 node_modules/
 # 개인용 자료는 저장소에 올리지 않는다
 *.tdbk
