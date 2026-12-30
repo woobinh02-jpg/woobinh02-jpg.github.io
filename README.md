@@ -19,7 +19,7 @@ python pipeline/news.py
 python pipeline/econ.py
 python pipeline/dart.py
 python pipeline/calendar_kst.py
-python pipeline/engine.py
+cd pipeline && python -m thesis.run
 python -m http.server 8000 -d web
 ```
 
@@ -42,7 +42,7 @@ python -m http.server 8000 -d web
 | 바꾸고 싶은 것 | 파일 |
 |---|---|
 | 관심종목, 섹터, 지표, 뉴스 출처와 분류 단어 | `pipeline/universe.py` |
-| 규칙 기반 가설 | `pipeline/engine.py`의 `templates()` |
+| 자동 가설 규칙 | `pipeline/thesis/rules.py` (바꾸면 `ver`도 올림) |
 | 뉴스로 세운 가설 | `pipeline/analyst.json` |
 | 섹터 대표 종목, 종목별 설명과 신호 | `web/data/config.json` |
 | 화면 | `web/js/`, `web/style.css` |
@@ -55,7 +55,7 @@ python -m http.server 8000 -d web
 - **검증 중**: 통과한 가설과 뉴스 가설을 시작일 종가부터 5 또는 10거래일 추적합니다. 기준과 기한은 바꾸지 않습니다.
 - **확인·불일치**: 기한의 확정 종가로 판정합니다. 장중 값은 쓰지 않습니다.
 
-`web/data/hypotheses.json`이 판정 기록입니다. 지우면 과거 재현부터 다시 시작합니다.
+`web/data/thesis/state.json`이 가설과 판정 기록입니다. `web/data/hypotheses.json`은 개편 전 기록이며 읽기만 합니다.
 
 ## 알아둘 점
 

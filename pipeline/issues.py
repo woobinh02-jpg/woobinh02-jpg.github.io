@@ -66,6 +66,7 @@ def when(at, cid):
     t = D.datetime.fromtimestamp(at, KST); return str(t.date()), t.hour * 60 + t.minute >= 930
 def deal_line(x):
     w = lambda v: f"{v / 1e12:.2f}조 원" if v >= 1e12 else f"{v / 1e8:,.0f}억 원"; o = []
+    if not x.get("amt"): o.append("원문에 계약금액이 적혀 있지 않습니다" + (f"(공시유보, 기한 {x['hold']})" if x.get("hold") else "(경영상 비밀로 공시를 미뤘을 수 있음)"))
     if x.get("amt"): o.append(f"계약금액 {w(x['amt'])}" + ("(조건부 포함)" if x.get("cond") else ""))
     if x.get("pct") is not None: o.append(f"최근 연매출의 {x['pct']:g}%")
     if x.get("s") and x.get("e"):

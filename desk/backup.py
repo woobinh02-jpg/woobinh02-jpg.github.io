@@ -50,7 +50,7 @@ class Dec(io.RawIOBase):
 def files():
     for part in place.PARTS[1:]:
         for f in sorted((place.DATA / part).rglob("*")):
-            if f.is_file() and not f.name.endswith((".tmp", ".lock")): yield f.relative_to(place.DATA).as_posix(), f
+            if f.is_file() and not f.name.endswith((".tmp", ".lock", ".npz")): yield f.relative_to(place.DATA).as_posix(), f
 def snapshot(dst):
     a = db.connect(); b = sqlite3.connect(dst)
     try: a.backup(b); b.execute("pragma journal_mode=delete")
@@ -105,7 +105,8 @@ def verify(path, k=None, pw=None, out=None):
         if man["schema"] > db.SCHEMA: raise BackupError(f"더 새 버전({man['app']})으로 만든 백업입니다. 프로그램을 최신으로 설치한 뒤 복원하세요.")
         c = sqlite3.connect(out / "desk.db"); good = c.execute("pragma integrity_check").fetchone()[0]; c.close()
         if good != "ok": raise BackupError("백업 속 데이터베이스가 손상됐습니다.")
-        if (n := summary_of(out)) != man["counts"]: raise BackupError("백업 속 항목 수가 기록과 다릅니다.")
+        n = summary_of(out)                                      # 예전 백업에는 새 항목(가설 기록)의 개수가 없으므로 있는 항목만 대조한다
+        if {k: v for k, v in n.items() if k in man["counts"]} != man["counts"]: raise BackupError("백업 속 항목 수가 기록과 다릅니다.")
         return man | dict(counts=n)
     finally:
         if not keep: shutil.rmtree(out, ignore_errors=True)
@@ -189,7 +190,7 @@ def apply():
                 a = STAGE() / "new" / n
                 if a.exists(): _mv(a, place.DATA / n); put.append(n)
             db.init()
-            if summary_of(place.DATA) != p["counts"]: raise BackupError("복원한 자료의 항목 수가 백업과 다릅니다.")
+            if {k: v for k, v in summary_of(place.DATA).items() if k in p["counts"]} != p["counts"]: raise BackupError("복원한 자료의 항목 수가 백업과 다릅니다.")
         except Exception as e:
             for n in place.PARTS:                                  # 새로 넣은 것과 그 사이 만들어진 빈 폴더를 치운다
                 if n in moved or n in put: shutil.rmtree(place.DATA / n, ignore_errors=True) if (place.DATA / n).is_dir() else (place.DATA / n).unlink(missing_ok=True)

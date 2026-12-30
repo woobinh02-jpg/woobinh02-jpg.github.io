@@ -43,6 +43,14 @@ def collect(mk, rows):
             b[last] = [p, p, p, p, 1]; prov = "live" if live else "late"
         else: print(mk, "잠정 봉이 부족해 직전 확정일로 계산", len(new))
     return px, prov, at, bad
+def base(M, mk, days, B, prov, at):
+    """가설 엔진용 배열(작업 폴더에만 둔다). 모두 그날까지의 값으로만 계산한 것이다"""
+    T, N = M.C.shape; new = np.zeros((T, N), bool); line = np.full((T, N), np.nan, "f4"); corr = np.zeros((T, N), "i1")
+    for j in range(N):
+        for t, z in enumerate(M.st[j]):
+            new[t, j] = bool(z["new"]); cy = z["cy"]
+            if cy and cy.get("days") is not None: line[t, j] = cy["line"]; corr[t, j] = min(9, cy["n_corr"])
+    S.CACHE.mkdir(exist_ok=True, parents=True); f = S.CACHE / f"base-{mk}.tmp.npz"; np.savez_compressed(f, days=np.array(days), B=B, C=M.C.astype("f4"), val=np.nan_to_num(M.f["val"]).astype("f4"), sidx=M.sidx, share=M.share, sn=M.sn, srk=M.srk, sec=M.sec, secs=np.array(M.secs), ids=np.array([r["id"] for r in M.rows]), names=np.array([r["name"] for r in M.rows]), rank=M.rank.astype("f4"), stage=M.stage.astype("i1"), new=new, line=line, corr=corr, ma20=np.array([np.mean(c[np.isfinite(m)] > m[np.isfinite(m)]) * 100 if np.isfinite(m).sum() > 20 else np.nan for c, m in zip(M.C, M.f["ma20"])]), prov=np.array([prov or ""]), at=np.array([at])); S.paths.swap(f, S.CACHE / f"base-{mk}.npz")
 def slim(r): return r if r["ok"] else {k: v for k, v in r.items() if v is not None and v != [] and not (k == "k")}
 FULL = 200
 def snapshot(M, t, rows, meta, kind, **kw):
@@ -61,6 +69,7 @@ def build(mk):
     put(OUT / f"rest-{mk}.json", dict(at=latest["at"], d=days[T], rows=[slim(r) for r in R if not r["ok"]]))      # 순위에 없는 종목은 첫 화면 뒤에 받는다
     put(OUT / f"latest-{mk}.json", latest)
     put(OUT / f"detail-{mk}.json", dict(d=days[T], ver=VERSION, k={r["id"]: M.detail(T, j) for j, r in enumerate(rows) if np.isfinite(M.total[T, j])}))
+    base(M, mk, days, B, prov, latest["at"])
     put(OUT / f"tech-{mk}.json", dict(at=latest["at"], d=days[T], cols=TC.COLS, k=TC.table(days, A, [r["id"] for r in rows], ST.PARAM[mk]["jump"])))      # 조건 검색 화면을 열 때만 받는다
     d0 = max(0, T - 483); put(OUT / f"days-{mk}.json", dict(d=days[d0:], b=[f1(x) for x in B[d0:]], prov=bool(prov)))
     for j, r in enumerate(rows):

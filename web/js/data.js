@@ -10,8 +10,8 @@ export let status={at:0,failed:[],error:null};
 const cache=new Map();
 export const get=(p,fresh)=>{if(!fresh&&cache.has(p))return cache.get(p);const q=fetch('data/'+p,{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error(p+' '+r.status);return r.json()});cache.set(p,q);q.catch(()=>cache.delete(p));return q};
 export async function loadBase(){
-  const n=['series','config'],opt={hypotheses:{trials:[],board:[],since:'',replay_from:'',at:0},news:{at:0,items:[]},econ:{at:0,items:[],cot:[],flow:null,on:{},failed:[]},calendar:{events:[]},dart:{on:false,corps:{}}},[[a,c],[h,nw,e,k,f]]=await Promise.all([Promise.all(n.map(x=>get(x+'.json',true))),Promise.all(Object.keys(opt).map(x=>get(x+'.json',true).catch(()=>opt[x])))]);
-  setData({S:Object.fromEntries(a.series.map(s=>[s.id,s])),L:a.series,H:h,N:nw,G:c,E:e,K:k,F:f,meta:a});status={...status,at:a.at,failed:a.failed,error:null};return a}
+  const n=['series','config'],opt={news:{at:0,items:[]},econ:{at:0,items:[],cot:[],flow:null,on:{},failed:[]},calendar:{events:[]},dart:{on:false,corps:{}}},[[a,c],[nw,e,k,f]]=await Promise.all([Promise.all(n.map(x=>get(x+'.json',true))),Promise.all(Object.keys(opt).map(x=>get(x+'.json',true).catch(()=>opt[x])))]);
+  setData({S:Object.fromEntries(a.series.map(s=>[s.id,s])),L:a.series,N:nw,G:c,E:e,K:k,F:f,meta:a});status={...status,at:a.at,failed:a.failed,error:null};return a}
 export async function loadScan(){const was=['KR','US'].map(m=>scan[m]?.at).join();
   scan.model=await get('scan/model.json',true).catch(()=>null);
   await Promise.all(['KR','US'].map(async m=>{try{const x=await get(`scan/latest-${m}.json`,true);x.by=new Map(x.rows.map(r=>[r.id,r]));x.rows.forEach(r=>{r.mk=m;r.x20=r.mx20});scan[m]=x;delete scan.err[m]}catch(e){scan.err[m]=String(e.message);console.warn('탐색기 자료 없음',m)}}));if(was!==['KR','US'].map(m=>scan[m]?.at).join())for(const k of [...cache.keys()])if(/^scan\/(px|detail|tech|days|after|dates|study|monthly)/.test(k))cache.delete(k)}

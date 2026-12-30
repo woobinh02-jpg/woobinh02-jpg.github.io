@@ -5,7 +5,7 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8123/"; R = []
 def ok(name, c, note=""): R.append(bool(c)); print("통과" if c else "실패", name, note if not c else "")
 with sync_playwright() as p:
     b = p.chromium.launch(); c = b.new_context(viewport=dict(width=1440, height=900), accept_downloads=True); g = c.new_page(); err = []; sent = []
-    g.on("pageerror", lambda e: err.append(str(e)[:200])); g.on("console", lambda m: err.append(m.text[:200]) if m.type == "error" else None); g.on("request", lambda r: sent.append((r.method, r.url)))
+    g.on("pageerror", lambda e: err.append(str(e)[:200])); g.on("console", lambda m: (err.append(m.text[:200]), print("콘솔", m.text[:300])) if m.type == "error" else None); g.on("request", lambda r: sent.append((r.method, r.url)))
     g.on("dialog", lambda d: d.accept("시험 그룹") if d.type == "prompt" else d.accept())
     go = lambda h: (g.goto(BASE + "#" + h), g.wait_for_selector("main h1"), g.wait_for_timeout(900))
     T = lambda s: g.locator(s).first.inner_text()
@@ -71,6 +71,16 @@ with sync_playwright() as p:
     go("replay"); g.click('[data-v="rep.view=study"]'); g.wait_for_timeout(700); ok("조건별 성과 표", g.locator("#rp tbody tr").count() >= 12)
     go("sectors"); g.click('[data-v="sec.tab=heat"]'); g.wait_for_timeout(600); ok("히트맵", g.locator("#tree button").count() > 200); g.screenshot(path="/tmp/heat.png"); g.click('[data-v="sec.tab=rot"]'); g.wait_for_timeout(1500); ok("순환 차트", g.locator(".rp").count() == 10); g.screenshot(path="/tmp/rot.png")
     g.click('[data-v="sec.kind=etf"]'); g.wait_for_timeout(1500); ok("순환 차트 ETF", g.locator(".rp").count() >= 10); g.click('[data-v="sec.tab=chg"]'); g.wait_for_timeout(300); ok("교체 기록", g.locator(".plain li").count() > 5)
+    # 가설 검증: 목록과 상세, 발견 후보, 예측 성과, 과거 재현, 당시 화면 복기, 내 질문
+    go("thesis"); g.click('[data-v="th.k=auto"]'); g.wait_for_timeout(300); g.locator(".tl").first.click(); g.wait_for_selector("#td .fan"); ok("가설 목록과 상세", g.locator(".tl").count() > 3 and "최초 전망" in T("#td") and "가설이 틀리려면" in T("#td")); ok("과거 분포와 현재 경로 차트", g.locator("#td .fan path").count() >= 2)
+    for k, w in (("like", "비슷했던 때"), ("hist", "최초 등록"), ("res", "판정일이 아직"), ("why", "반대 설명")): g.click(f'#td [data-v="th.sec={k}"]'); g.wait_for_timeout(250); ok("가설 상세 " + w, w in T("#td"))
+    g.fill('[data-f="th.q"]', "없는이름zz"); g.wait_for_timeout(500); ok("조건에 맞는 가설이 없을 때", "조건에 맞는 가설이 없습니다" in T("#tlist")); g.fill('[data-f="th.q"]', ""); g.wait_for_timeout(500)
+    g.click('[data-v="th.tab=done"]'); g.wait_for_timeout(300); ok("결과 탭 문구", "만기가 된 가설" in T("main") or g.locator(".tl").count() > 0)
+    g.click('[data-v="th.tab=find"]'); g.wait_for_selector("text=개 조합을 시험해"); ok("관계 탐색의 시험 수와 기각 이유", "기각" in T("main") and "추가 설명력" in T("main")); ok("발견 후보에 반대 근거와 다음 확인", "반대 근거:" in T("main") and "다음 확인:" in T("main"))
+    g.click('[data-v="th.tab=perf"]'); g.wait_for_selector("text=재현 기록 열어 보기"); ok("재현과 실전 분리", "실전 성적이 아닙니다" in T("main")); g.select_option('[data-f="th.rr"]', "narrow-KOSPI"); g.wait_for_timeout(300); g.locator('[data-th$="|r"]').first.click(); g.wait_for_selector("#dlg .tk"); ok("재현 한 건 열기", "과거 재현" in T("#dlg"))
+    g.click('#dlg [data-v="th.sec=res"]'); g.wait_for_timeout(200); ok("재현 결과", "최초 전망" in T("#dlg") and "판정" in T("#dlg")); g.click("#dlg [data-threw]"); g.wait_for_timeout(250); ok("당시 화면 복기", "까지의 자료만" in T("#dlg") and "판정일이 아직" in T("#dlg")); g.click("#dlg [data-threw]"); g.wait_for_timeout(200); ok("이후 결과 보기", "판정일이 아직" not in T("#dlg")); g.click("#dlg [data-close]")
+    g.click('[data-v="th.rk=live"]'); g.wait_for_timeout(200); ok("실전 성과 빈 상태", "쌓여야" in T("main")); g.click('[data-v="th.tab=open"]'); g.wait_for_selector("#td [data-thfork]"); g.click("#td [data-thop]"); g.fill("#dlg [name=t]", "시험 의견 5521"); g.click("#dlg .btn.pr"); g.wait_for_timeout(300); g.click('#td [data-v="th.sec=hist"]'); g.wait_for_timeout(200); ok("내 의견 저장", "시험 의견 5521" in T("#td"))
+    g.click("#td [data-thfork]"); g.wait_for_selector("#dlg form"); g.fill("#dlg [name=q]", "고쳐 쓴 질문 8812"); g.click("#dlg .btn.pr"); g.wait_for_timeout(400); g.click('[data-v="th.k=mine"]'); g.wait_for_timeout(300); ok("내 가설로 분기", "고쳐 쓴 질문 8812" in T("#tlist")); go("today"); ok("홈의 오늘의 발견", "발견 후보 전체 보기" in T("main") and "신규 없음" in T("main")); g.locator("#w-hyps [data-th]").first.click(); g.wait_for_selector("#td .tk"); ok("홈에서 가설로 이동", "#thesis" in g.url)
     go("notes"); g.locator("[data-noteon]").first.click(); g.fill("[name=title]", "시험 가설"); g.click("#tg"); g.fill("#ip input", "SK하이닉스"); g.locator("[data-ip]").first.click(); g.fill("[name=inv]", "20일선 이탈"); g.fill("[name=review]", "2026-01-02"); g.locator("#dlg .btn.pr").click(); g.wait_for_timeout(400); ok("가설 저장, 검토일 지난 표시", "검토 필요" in T(".nt")); go("today"); ok("홈에 검토할 가설", "시험 가설" in T("#w-hyp"))
     go("trades"); g.click("[data-tadd]"); g.click("#tt"); g.fill("#ip input", "SK하이닉스"); g.locator("[data-ip]").first.click(); r = g.locator(".fr"); day = d
     for k, (pr, q) in enumerate(((100, 10), (120, 10))): r.nth(k).locator("[name=price]").fill(str(pr)); r.nth(k).locator("[name=qty]").fill(str(q)); r.nth(k).locator("[name=fd]").fill(day)

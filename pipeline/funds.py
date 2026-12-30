@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import dart
 from progress import Progress
 from scan import source as S
-KEEP = {m: paths.CACHE / f"funds-{m}.json" for m in ("KR", "US")}; BUDGET = int(os.getenv("TD_FUND_S") or 200); UA = "ThesisDesk research woobinh02-jpg@users.noreply.github.com"; RULES = json.loads((paths.ROOT / "pipeline/guru_rules.json").read_text(encoding="utf-8")); TAX = .25
+KEEP = {m: paths.CACHE / f"funds-{m}.json" for m in ("KR", "US")}; BUDGET = int(os.getenv("TD_FUND_S") or 200); UA = "ThesisDesk research " + (os.getenv("TD_SEC_CONTACT") or "woobinh02-jpg@users.noreply.github.com"); RULES = json.loads((paths.ROOT / "pipeline/guru_rules.json").read_text(encoding="utf-8")); TAX = .25
 def load(p, d=None):
     try: return json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {} if d is None else d
@@ -95,7 +95,8 @@ def us(today):
         try: F["|".join(j)] = {str(c): v for c, v in frame(j[1], j[2], j[3]).items() if c in cik}; pg.add()
         except Exception as e:
             if "404" in str(e): F["|".join(j)] = {}; pg.add("skip")      # 아직 그 분기를 낸 회사가 없음
-            else: bad.append(j[1] + j[3]); pg.add("fail"); print("SEC 실패", j[1], j[3], type(e).__name__)
+            else: bad.append(j[1] + j[3]); pg.add("fail"); print("SEC 실패", j[1], j[3], type(e).__name__, str(e)[:30])
+            if "403" in str(e) or "429" in str(e): print("SEC가 이 네트워크의 접속을 거절해 멈춥니다. 다음 실행에서 다시 확인합니다"); break
         time.sleep(.12)
         if len(bad) > 15: break
     keep = {"|".join(j) for j in job}; put(KEEP["US"], dict(at=int(time.time()), fail=len(bad), f={k: v for k, v in F.items() if k in keep})); print("SEC 재무", len(todo) - len(bad), "/", len(todo), "실패", len(bad)); return len(bad)

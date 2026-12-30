@@ -1,7 +1,7 @@
 """SQLite 저장소. 개인 기록과 수급 원자료, 실행 기록을 둔다."""
 import contextlib, json, sqlite3, time
 from . import place
-SCHEMA = 1
+SCHEMA = 2
 INV = ["ind", "frg", "org", "fin", "ins", "trust", "etcf", "bank", "pen", "pef", "natn", "corp", "natfor"]      # 개인 외국인 기관합계 | 금융투자 보험 투신 기타금융 은행 연기금 사모 국가 | 기타법인 내외국인
 SQL = f"""
 create table if not exists meta(k text primary key, v text);
@@ -13,6 +13,8 @@ create table if not exists fstat(code text primary key, last text, at integer, e
 create table if not exists stock(code text primary key, name text, mk text, kind text, state text, warn text, reg text, shares real, seen text, first_seen text, gone text);
 create table if not exists idx(ix text, code text, at integer, primary key(ix, code));
 create table if not exists runs(id integer primary key autoincrement, job text, trig text, start integer, stop integer, st text, msg text);
+create table if not exists hypo(id text primary key, kind text, rule text, ver text, mk text, obj text, t0 text, due text, st text, res text, made integer, data text) without rowid;
+create table if not exists hypover(id text, no integer, asof text, at integer, data text, primary key(id, no)) without rowid;
 create index if not exists runs_job on runs(job, start);
 """
 def connect(path=None, ro=False):
@@ -30,6 +32,8 @@ def init():
     with use() as c:
         v = c.execute("pragma user_version").fetchone()[0]
         if v > SCHEMA: raise RuntimeError(f"자료가 더 새 버전({v})으로 만들어졌습니다. 프로그램을 최신으로 설치하세요.")
+        if 0 < v < SCHEMA and not (keep := place.DATA / f"desk-before-v{SCHEMA}.db").exists():      # 구조를 바꾸기 전 원본을 그대로 남긴다
+            with contextlib.closing(sqlite3.connect(keep)) as b: c.backup(b)
         c.executescript(SQL); c.execute(f"pragma user_version={SCHEMA}")
 def meta(k, v=None):
     with use() as c:
@@ -55,6 +59,8 @@ def counts(path=None):
     try:
         r = c.execute("select data from personal order by rev desc limit 1").fetchone(); d = json.loads(r[0]) if r else {}; o = pcount(d)
         for t, k in (("flow", "수급(종목·일)"), ("prog", "프로그램(종목·일)"), ("indflow", "업종 수급(업종·일)"), ("stock", "종목 정보"), ("runs", "실행 기록")): o[k] = c.execute(f"select count(*) from {t}").fetchone()[0]
+        have = {r[0] for r in c.execute("select name from sqlite_master where type='table'")}
+        for t, k in (("hypo", "가설 기록"), ("hypover", "가설 전망 이력")): o[k] = c.execute(f"select count(*) from {t}").fetchone()[0] if t in have else 0
         a, b = c.execute("select min(dt),max(dt) from flow").fetchone(); o["수급 기간"] = f"{a}~{b}" if a else "없음"
         return o
     finally: c.close()

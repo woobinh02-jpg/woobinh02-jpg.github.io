@@ -1,5 +1,5 @@
 /* 시작점: 화면 틀, 주소 처리, 이벤트, 갱신 */
-import {$,$$,esc,mem,ui,S,G,H,last,num,chg,unit,dg,sg,cls,code,openS,openT,drawNews,draw,dlg,spark} from './core.js';
+import {$,$$,esc,mem,ui,S,G,last,num,chg,unit,dg,sg,cls,code,openS,opt,drawNews,draw,dlg,spark} from './core.js';
 import {ensureFin,scan,status,loadBase,loadScan,loadLate,row,hrefOf,find,secOf,ETF_ALIAS,nameOf} from './data.js';
 import {LOCAL,connect,onSync,api} from './local.js';import {loadFlow,setFstate,FL} from './flow.js';import {adminEvent,adminChange,firstRun,poll} from './admin.js';
 import {store,save,toggleStar,setWeight,onSave,reload,KEY,tabs,scope,setScope,scopeName,notePrefs,groupsOf} from './store.js';
@@ -12,10 +12,10 @@ import {comparePage,openCompare,cmpEvent} from './compare.js';
 import {watchPage,watchEvent,groupDialog,infoOf,cur,addBar,undoToast,setGroupBench} from './watch.js';
 import {sectorsPage,sectorDetail} from './sector.js';
 import {stocksPage,stockDetail} from './stock.js';
-import {notesPage,thesisPage,replayPage,monthlyPage,tradesPage,notesEvent,notePerf} from './notes.js';
+import {replayPage,monthlyPage,tradesPage,notesEvent,notePerf} from './notes.js';import {thesisPage,loadThesis,thesisEvent,thesisChange,thesisTab,related} from './thesis.js';
 import {loadResearch,researchEvent,researchChange} from './research.js';import {guruPage,guruEvent,guruChange} from './guru.js';import {askDialog} from './hyp.js';
 import {settingsPage,settingsEvent,settingsChange,signals} from './settings.js';
-const PAGES={today:homePage,market:marketPage,macro:macroPage,sectors:sectorsPage,flow:flowPage,scan:scanPage,screen:screenPage,guru:guruPage,stock:stocksPage,watch:watchPage,compare:comparePage,notes:notesPage,thesis:thesisPage,replay:replayPage,monthly:monthlyPage,trades:tradesPage,feed:feedPage,settings:settingsPage};
+const PAGES={today:homePage,market:marketPage,macro:macroPage,sectors:sectorsPage,flow:flowPage,scan:scanPage,screen:screenPage,guru:guruPage,stock:stocksPage,watch:watchPage,compare:comparePage,notes:thesisPage,thesis:thesisPage,replay:replayPage,monthly:monthlyPage,trades:tradesPage,feed:feedPage,settings:settingsPage};
 const ALIAS={sector:'sectors',news:'feed',home:'today','':'today'};
 let page=null,ready=false,seq=0;
 /* 주소 → 화면. 예전 주소(#today, #stock-005930, #sector-kr-semi 등)를 그대로 받는다 */
@@ -55,19 +55,19 @@ document.addEventListener('click',e=>{const t=e.target,c=s=>t.closest(s);let x;i
   if(c('#side')){if(innerWidth<900)document.body.classList.toggle('mn');else{root.dataset.side=root.dataset.side==='min'?'':'min';mem.set('side',root.dataset.side);if(LOCAL)notePrefs()}return}if(c('#moreb')){document.body.classList.toggle('mn');return}if(t.id==='shade'){document.body.classList.remove('mn');return}
   if(x=c('[data-star]')){e.preventDefault();const i=x.dataset.star,on=toggleStar(i,infoOf(i));$$(`[data-star="${CSS.escape(i)}"]`).forEach(b=>{b.textContent=on?'★':'☆';b.setAttribute('aria-pressed',on)});on?toast(`'${groupsOf(i)[0].name}' 그룹에 담았습니다`):undoToast(store().trash[0].id);if($('main .wl')||scope()||page===stocksPage&&['mine','not'].includes(vs('stocks',{}).f))refresh();return}
   if(x=c('[data-ask]'))return askDialog(JSON.parse(x.dataset.ask),()=>{refresh();toast('질문을 저장했습니다. 투자노트의 가설 검증에서 볼 수 있습니다')});
-  if(x=c('[data-gscope]'))return changeScope(x.dataset.gscope);
+  if(thesisEvent(t))return;if(x=c('[data-gscope]'))return changeScope(x.dataset.gscope);
   if(c('[data-panelclose]'))return closePanel();if(x=c('[data-panel]')){e.preventDefault();return void openPanel(x.dataset.panel)}
   if(x=c('[data-cmp]'))return openCompare(x.dataset.cmp);if(x=c('[data-cmpset]')){openCompare(x.dataset.cmpset);return}if(x=c('[data-gadd]'))return groupDialog(x.dataset.gadd,()=>{refresh();toast('저장했습니다')});
   if(x=c('[data-sort]')){const [k,f]=x.dataset.sort.split(':'),s=vs(k,{});s.dir=s.sort===f?-(s.dir??-1):f==='rk'||f==='n'?1:-1;s.sort=f;keep(k);return refresh()}if(x=c('[data-more]')){const s=vs(x.dataset.more,{});s.more=(s.more||60)+120;keep(x.dataset.more);return refresh()}
   for(const h of [homeEvent,condEvent,screenEvent,researchEvent,guruEvent,cmpEvent,watchEvent,notesEvent,adminEvent,settingsEvent])if(h(t,refresh))return;
-  if(x=c('[data-v]:not([data-set])')){const i=x.dataset.v.indexOf('=');setV(x.dataset.v.slice(0,i),x.dataset.v.slice(i+1)==='0'?0:x.dataset.v.slice(i+1));return refresh()}
+  if(x=c('[data-v]:not([data-set])')){const i=x.dataset.v.indexOf('=');if(x.dataset.v.startsWith('th.sec=')&&thesisTab(x.dataset.v.slice(7)))return;setV(x.dataset.v.slice(0,i),x.dataset.v.slice(i+1)==='0'?0:x.dataset.v.slice(i+1));return refresh()}
   /* 기존 화면의 조작 */
   if(x=c('[data-set]')){ui[x.dataset.set]=x.dataset.v;ui.news=40;return refresh()}if(t.id==='more'){ui.news+=40;return drawNews()}if(x=c('.cr button')){$$('button',x.parentNode).forEach(z=>z.setAttribute('aria-pressed',z===x));return draw()}
   if(x=c('[data-jump]'))return document.getElementById(x.dataset.jump)?.scrollIntoView();if(x=c('[data-go]')){const g=x.dataset.go;return g.startsWith('id:')?openS(g.slice(3)):void(location.hash=g)}
-  if(x=c('[data-id]')){const h=hrefOf(x.dataset.id);if(h){if(dlg.open)dlg.close();location.hash=h;return}return openS(x.dataset.id)}if(x=c('[data-trial]'))return openT(+x.dataset.trial);
+  if(x=c('[data-id]')){const h=hrefOf(x.dataset.id);if(h){if(dlg.open)dlg.close();location.hash=h;return}return openS(x.dataset.id)}
   if((x=c('[data-pick]'))&&!c('a,button,input'))return void openPanel(x.dataset.pick)});
 let it;document.addEventListener('input',e=>{const t=e.target;if(screenInput(t))return;if(t.id==='nq'){ui.q=t.value;return drawNews()}if(t.dataset.f&&t.type==='search'){setV(t.dataset.f,t.value);clearTimeout(it);it=setTimeout(refresh,160)}else if(t.closest?.('[data-admin]'))return;if(t.dataset.mon){const [m,k]=t.dataset.mon.split('|');(store().months[m]??={})[k]=t.value;save()}if(t.dataset.memo){const i=cur().items.find(i=>i.id===t.dataset.memo);if(i){i.memo=t.value;save()}}});
-document.addEventListener('change',e=>{const t=e.target;if(!ready)return;if(screenChange(t)||researchChange(t,refresh)||guruChange(t,refresh))return;if(t.dataset.wt)return setWeight(cur().id,t.dataset.wt,+t.value),refresh();if(t.id==='scope'){t.blur();return changeScope(t.value)}if(t.dataset.f==='watch.b'){setGroupBench(t.value);return refresh()}if(homeChange(t,refresh)||adminChange(t,refresh)||settingsChange(t,refresh))return;if(t.dataset.f&&t.type!=='search'){setV(t.dataset.f,t.type==='checkbox'?(t.checked?1:0):t.value);refresh()}});
+document.addEventListener('change',e=>{const t=e.target;if(!ready)return;if(thesisChange(t)||screenChange(t)||researchChange(t,refresh)||guruChange(t,refresh))return;if(t.dataset.wt)return setWeight(cur().id,t.dataset.wt,+t.value),refresh();if(t.id==='scope'){t.blur();return changeScope(t.value)}if(t.dataset.f==='watch.b'){setGroupBench(t.value);return refresh()}if(homeChange(t,refresh)||adminChange(t,refresh)||settingsChange(t,refresh))return;if(t.dataset.f&&t.type!=='search'){setV(t.dataset.f,t.type==='checkbox'?(t.checked?1:0):t.value);refresh()}});
 document.addEventListener('toggle',e=>{if(e.target.dataset?.note&&e.target.open)$$('[data-nperf]',e.target).forEach(notePerf)},true);
 let dragId=null;document.addEventListener('dragstart',e=>{dragId=e.target.closest?.('[data-drag]')?.dataset.drag??null});document.addEventListener('dragover',e=>{if(dragId&&e.target.closest('[data-drag]'))e.preventDefault()});document.addEventListener('drop',e=>{const r=e.target.closest?.('[data-drag]');if(!dragId||!r)return;e.preventDefault();const g=cur(),to=g.items.findIndex(i=>i.id===r.dataset.drag);import('./store.js').then(m=>{m.move(g.id,dragId,to);dragId=null;refresh()})});
 document.addEventListener('keydown',e=>{if(ready&&(page===scanPage||page===screenPage||page===guruPage)&&!dlg.open&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&scanKey(e))return;if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&!dlg.open&&ready){e.preventDefault();search()}if(e.key==='Escape'&&!dlg.open)closePanel()});
@@ -77,7 +77,7 @@ function fresh(){const o=['KR','US'].map(m=>scan[m]?`${m==='KR'?'한국':'미국
 const later=()=>{const n=loadLate();if(n===late)return;lateDone=false;late=n;n.then(()=>{lateDone=true;if(page&&!dlg.open&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)&&page!==settingsPage){if(location.hash.startsWith('#stock-'))page=resolve(location.hash.slice(1));refresh()}})};
 async function boot(){if(LOCAL){document.body.classList.add('pc');try{await connect();onSync(t=>{if(t)toast(t);if(!dlg.open)refresh()});setFstate((await api('state')).flow)}catch(e){console.warn(e.message)}}
   try{await loadBase()}catch(e){if(LOCAL)return firstRun($('#main'),()=>location.reload());console.error(e);$('#main').innerHTML='<p class="empty" data-state="fail">데이터를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침하세요.</p>';return}
-  await loadScan();if(LOCAL)await loadFlow(true);await loadResearch();ready=true;fresh();await route(true);setTimeout(later,600);if(LOCAL)poll(()=>ready&&page===settingsPage)}
-async function check(){if(!ready||document.hidden)return;const a=status.at,b=scan.KR?.at,c=scan.US?.at,d=FL?.at;try{await loadBase();await loadScan();await loadResearch();if(LOCAL){await loadFlow(true);setFstate((await api('state')).flow)}later();fresh();if((a!==status.at||b!==scan.KR?.at||c!==scan.US?.at||d!==FL?.at)&&page!==settingsPage&&!dlg.open&&$('#panel').hidden&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))refresh()}catch{status.error=1;fresh()}}
+  await loadScan();if(LOCAL)await loadFlow(true);await loadResearch();await loadThesis();opt.rel=id=>'<h3 style="margin-top:18px">관련 가설</h3>'+related(id);ready=true;fresh();await route(true);setTimeout(later,600);if(LOCAL)poll(()=>ready&&page===settingsPage)}
+async function check(){if(!ready||document.hidden)return;const a=status.at,b=scan.KR?.at,c=scan.US?.at,d=FL?.at;try{await loadBase();await loadScan();await loadResearch();await loadThesis();if(LOCAL){await loadFlow(true);setFstate((await api('state')).flow)}later();fresh();if((a!==status.at||b!==scan.KR?.at||c!==scan.US?.at||d!==FL?.at)&&page!==settingsPage&&!dlg.open&&$('#panel').hidden&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))refresh()}catch{status.error=1;fresh()}}
 setInterval(check,LOCAL?60000:300000);export {check};
 boot();

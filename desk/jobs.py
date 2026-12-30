@@ -8,7 +8,7 @@ JOBS = {
  "series": ("시세·지표", ["pipeline/collect.py"], 900, None, 2), "scan": ("전체 종목 시세와 주도주 계산", ["pipeline", "scan.run"], 3600, None, 1),
  "news": ("뉴스", ["pipeline/news.py"], 600, None, 1), "calendar": ("일정", ["pipeline/calendar_kst.py"], 300, None, 1), "econ": ("경제지표", ["pipeline/econ.py"], 900, None, 1),
  "listed": ("상장사 목록", ["pipeline/listed.py"], 3600, "dart", 1), "filings": ("공시", ["pipeline/dart_all.py", "filings"], 1200, "dart", 2), "dart": ("관심 기업 상세 공시·실적", ["pipeline/dart.py"], 900, "dart", 1),
- "fin": ("분기 실적", ["pipeline/dart_all.py", "fin"], 5400, "dart", 1), "shares": ("주식 수", ["pipeline", "scan.shares"], 3600, "dart", 1), "engine": ("자동 검증 가설", ["pipeline/engine.py"], 600, None, 0),
+ "fin": ("분기 실적", ["pipeline/dart_all.py", "fin"], 5400, "dart", 1), "shares": ("주식 수", ["pipeline", "scan.shares"], 3600, "dart", 1), "thesis": ("자동 가설", ["-m", "desk.thesis"], 1200, None, 1),
  "deals": ("공급계약 공시 원문", ["pipeline/deals.py"], 900, "dart", 1), "funds": ("구루별 재무 지표", ["pipeline/funds.py"], 5400, None, 1), "f13": ("미국 기관 보유 공시(13F)", ["pipeline/f13.py"], 1800, None, 1), "research": ("통합 시황", ["pipeline/research.py"], 600, None, 1),
  "flow": ("종목별 수급", ["-m", "desk.flows", "all"], 10800, "kiwoom", 1), "flowwatch": ("관심종목 수급", ["-m", "desk.flows", "watch"], 1800, "kiwoom", 0), "backup": ("자동 백업", ["-m", "desk.backup", "auto"], 3600, "backup", 0)}
 class Busy(Exception): pass
@@ -99,15 +99,15 @@ def due(t, force=False):
     fresh = lambda n, mins: a[n].get("st") != "part" and ok(n) and T - min(ok(n), a[n].get("start") or ok(n)) < mins * 60; out = []
     for n in ("series", "scan", "news", "filings"):
         if force or not fresh(n, 25 if busyhr else 720): out.append(n)
-    for n in ("econ", "calendar", "listed", "shares", "dart", "engine"):
-        if force and n in ("econ", "calendar", "dart", "engine") or day(ok(n)) != today: out.append(n)
+    for n in ("econ", "calendar", "listed", "shares", "dart"):
+        if force and n in ("econ", "calendar", "dart") or day(ok(n)) != today: out.append(n)
     try: full = json.loads((place.OUT / "dart_fin_meta.json").read_text(encoding="utf-8")).get("full")
     except (OSError, ValueError): full = False
     if day(ok("fin")) != today or not full and T - ok("fin") >= 1500: out.append("fin")
     for n in ("funds", "f13"):
         if day(ok(n)) != today or a[n].get("st") == "part" and T - ok(n) >= 1500: out.append(n)
     if "filings" in out: out.append("deals")
-    if out: out.append("research")
+    if out: out += ["research", "thesis"]
     s = db.meta("fstate") or {}; mark = lambda h, mi: t.replace(hour=h, minute=mi, second=0, microsecond=0).timestamp(); f = ok("flow"); part = a["flow"].get("st") in ("part", "cut", "fail")
     slot = max([x for x in ([mark(17, 10), mark(18, 40)] if wk else []) if x <= T] + [mark(8, 0) if m >= 800 else 0])      # 17:10 1차, 18:40 재확인, 아침에 전날 값 재확인
     if f < slot or part and T - max(ok("flow"), a["flow"].get("stop") or 0) >= 1500 and a["flow"].get("st") != "act": out.append("flow")
@@ -122,10 +122,10 @@ def cycle(names, trig):
             if n in names:
                 try: res[n] = run(n, trig)
                 except Exception as e: res[n] = "fail"; stat(n, st="fail", msg=type(e).__name__, stop=int(time.time()))
-    lanes = (["listed", "series", "scan", "engine", "research"], ["calendar", "news", "econ"], ["filings", "deals", "dart", "fin", "shares"], ["f13", "funds"], ["flow", "flowwatch"])
-    if "scan" in names and not (place.OUT / "scan/latest-KR.json").exists(): seq(["listed", "series", "scan", "engine"]); names = [n for n in names if n not in lanes[0]]      # 처음에는 화면에 필요한 것부터
+    lanes = (["listed", "series", "scan", "research", "thesis"], ["calendar", "news", "econ"], ["filings", "deals", "dart", "fin", "shares"], ["f13", "funds"], ["flow", "flowwatch"])
+    if "scan" in names and not (place.OUT / "scan/latest-KR.json").exists(): seq(["listed", "series", "scan", "thesis"]); names = [n for n in names if n not in lanes[0]]      # 처음에는 화면에 필요한 것부터
     with F.ThreadPoolExecutor(5) as ex: list(ex.map(seq, lanes))
-    seq(["research"])                                          # 느린 작업(공시 원문·재무·수급)까지 끝난 뒤 한 번 더 반영한다
+    seq(["research", "thesis"])                                          # 느린 작업(공시 원문·재무·수급)까지 끝난 뒤 한 번 더 반영한다
     seq(["backup"])                                            # 다른 작업이 실패해도 메모와 매매 기록은 백업한다
     return res
 def main():

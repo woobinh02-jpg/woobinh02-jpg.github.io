@@ -10,6 +10,10 @@ web/data/deals.json
 web/data/f13.json
 web/data/fund-*.json
 web/data/guru/perf-*.json
+web/data/thesis/*
+!web/data/thesis/state.json
+!web/data/thesis/arch.json
+!web/data/thesis/links.json
 node_modules/
 # 개인용 자료는 저장소에 올리지 않는다
 *.tdbk

@@ -45,16 +45,16 @@ jobs:
       - name: 주도주 점수·단계·날짜별 기록
         run: cd pipeline && (python -m scan.shares || true) && python -m scan.run
         continue-on-error: true
-      - run: python pipeline/engine.py
       - name: 구루별 재무 지표, 13F, 통합 시황
         run: |
           python pipeline/funds.py || true
           python pipeline/f13.py || true
           python pipeline/research.py
+          cd pipeline && python -m thesis.run
         continue-on-error: true
       - name: 새 기록이 있을 때만 저장(가설 판정, 그날의 순위, 주식 수)
         run: |
-          for f in web/data/hypotheses.json web/data/scan/hist web/data/brief web/data/guru pipeline/data; do git add "$f" 2>/dev/null || true; done
+          for f in web/data/hypotheses.json web/data/thesis/state.json web/data/thesis/arch.json web/data/thesis/links.json web/data/scan/hist web/data/brief web/data/guru pipeline/data; do git add "$f" 2>/dev/null || true; done
           if ! git diff --cached --quiet; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -78,6 +78,31 @@ class Store(Base):
             jobs.stat("flow", ok=int(at("2026-12-30T18:50:00").timestamp())); s.assertNotIn("flow", jobs.due(at("2026-12-30T20:10:00"))); s.assertIn("flow", jobs.due(at("2026-12-31T09:00:00")))      # 다음 날 켰을 때 보충
             [jobs.stat(x, ok=int(at("2026-12-30T10:00:00").timestamp()), st="ok") for x in jobs.JOBS]; s.assertNotIn("scan", jobs.due(at("2026-12-30T10:10:00"))); s.assertIn("scan", jobs.due(at("2026-12-30T10:40:00"))); b = int(at("2026-12-30T10:10:00").timestamp()); jobs.stat("scan", start=b, ok=b + 480); s.assertIn("scan", jobs.due(at("2026-12-30T10:40:00"))); s.assertNotIn("scan", jobs.due(at("2026-12-30T10:30:00"))); jobs.stat("scan", st="part"); s.assertIn("scan", jobs.due(at("2026-12-30T10:20:00")))
         finally: jobs.time.time = real
+class Thesis(Base):
+    """가설 기록: SQLite 왕복, 판(전망) 불변, 두 번 실행, 구조 변경 전 원본, 백업과 복원"""
+    def world(s):
+        import test_sthesis as Q; return Q, Q.make()
+    def go(s, Q, W, t, **k):
+        from desk import thesis as D; from thesis import run as RN
+        o, d = RN.OUT, RN.DIR; RN.OUT, RN.DIR = place.OUT, place.OUT / "thesis"; day = W.m["KR"]["days"][t]
+        try: return quiet(lambda: RN.go(D.SqlStore(), Q.at(day), W=W.cut(KR=day, US=max(x for x in W.m["US"]["days"] if x < day)), live={}, **k))
+        finally: RN.OUT, RN.DIR = o, d
+    def test_life_and_restore(s):
+        Q, W = s.world(); r, j, t = Q.one(W); s.go(Q, W, t); a = rows("select id, data from hypover order by id, no"); n = len(rows("select id from hypo")); s.assertGreater(n, 0); s.go(Q, W, t); s.assertEqual(rows("select id, data from hypover order by id, no"), a); s.assertEqual(len(rows("select id from hypo")), n)
+        for k in range(1, 6): s.go(Q, W, t + k)
+        key = Q.E.hid("auto", r.id, r.ver, r.objs[j], W.m["KR"]["days"][t]); s.assertEqual(rows("select st from hypo where id=?", key), [("done",)]); first = dict(a); s.assertEqual(rows("select data from hypover where id=? and no=1", key)[0][0], first[key])      # 최초 전망은 그대로
+        if cryptography:
+            v = type("V", (vault.EnvVault,), dict(set=lambda s, n, v: os.environ.__setitem__(s.key(n), v)))(); backup.set_password(v, "correct horse battery"); keep, vault.open_vault = vault.open_vault, lambda: v
+            try:
+                q, _ = quiet(backup.make, "manual"); s.assertEqual(q["ok"], 1, q); full = rows("select id, no, data from hypover order by id, no")
+                with db.use() as c: c.execute("delete from hypo"); c.execute("delete from hypover")
+                quiet(backup.prepare, TMP / "backup" / q["name"], "correct horse battery"); quiet(backup.apply); s.assertEqual(rows("select id, no, data from hypover order by id, no"), full)
+            finally: vault.open_vault = keep
+    def test_migration_keeps_original(s):
+        with db.use() as c: c.execute("drop table hypo"); c.execute("drop table hypover"); c.execute("insert into personal(at,why,data) values(1,'x','{\"groups\":[],\"notes\":[{\"id\":\"n1\"}]}')"); c.execute("pragma user_version=1")
+        db.init(); s.assertTrue((place.DATA / "desk-before-v2.db").exists()); s.assertEqual(db.personal()["data"]["notes"], [{"id": "n1"}]); s.assertEqual(rows("select count(*) from hypo"), [(0,)])
+    def test_flow_units(s):
+        from desk import thesis as D; quiet(flows.collect, "watch"); c = s.f.codes[0]; q = D.flow()[c + ".KS"]["2026-12-30"]; a = rows("select a_frg, a_org from flow where code=? and dt='20261230'", c)[0]; s.assertEqual(q, (a[0] + a[1]) * 1e6)
 @unittest.skipUnless(cryptography, "cryptography 없음")
 class Backup(Base):
     def setUp(s):

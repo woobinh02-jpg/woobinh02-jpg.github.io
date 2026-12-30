@@ -25,6 +25,7 @@ def parse(s):
     m = re.search(r"계약\s*기간\s*\|\s*시작일\s*\|\s*([\d-]{10})\s*\|\s*종료일\s*\|\s*([\d-]{10})", a); o["s"], o["e"] = (m[1], m[2]) if m else (None, None); o["sign"] = after(r"계약\s*\(수주\)\s*일자", v=r"\s*(\d{4}-\d\d-\d\d)")
     n = re.findall(r"체결계약명\s*\|([^|]+)", h) or re.findall(r"1\s*\.\s*판매[ㆍ·‧・]\s*공급계약\s*내용\s*\|([^|]+)", h); o["name"] = n[-1].strip()[:80] if n else None
     if o["amt"] and o["rev"] and o["pct"] is not None and abs(o["amt"] / o["rev"] * 100 - o["pct"]) > max(1, o["pct"] * .05): o["chk"] = 1      # 금액÷매출액이 적힌 비율과 다르면 표시
+    o["hold"] = after(r"유보기한", v=r"\s*(\d{4}-\d\d-\d\d)")
     return o if o["amt"] or o["name"] else None
 def main():
     old = json.loads(KEEP.read_text(encoding="utf-8")) if KEEP.exists() else {}; f = paths.OUT / "dart_all.json"; put = lambda p, o: (p.with_name(p.name + ".tmp").write_text(json.dumps(o, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"), paths.swap(p.with_name(p.name + ".tmp"), p))

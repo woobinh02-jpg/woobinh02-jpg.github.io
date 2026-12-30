@@ -1,9 +1,9 @@
 """미국 13F 보고 내역(SEC EDGAR) → f13.json. 분기 말 보유분과 접수일을 나눠 적는다. 수량 변화와 평가액 변화는 따로 본다.
 공매도, 정확한 매수일과 단가, 분기 말 이후의 보유는 이 보고서로 알 수 없다."""
 import paths
-import datetime as D, json, re, time, xml.etree.ElementTree as X
+import datetime as D, json, os, re, time, xml.etree.ElementTree as X
 from scan import source as S
-UA = "ThesisDesk research woobinh02-jpg@users.noreply.github.com"; OUT, KEEP = paths.OUT / "f13.json", paths.CACHE / "f13.json"
+UA = "ThesisDesk research " + (os.getenv("TD_SEC_CONTACT") or "woobinh02-jpg@users.noreply.github.com"); OUT, KEEP = paths.OUT / "f13.json", paths.CACHE / "f13.json"
 # (CIK, 기관, 함께 거론되는 투자자, 이름 확인용 낱말). 기관의 보고이며 투자자 개인의 계좌가 아니다
 WHO = [(1067983, "버크셔 해서웨이", "워런 버핏", "BERKSHIRE"), (1536411, "듀케인 패밀리 오피스", "스탠리 드러켄밀러", "DUQUESNE"), (1510387, "고담 에셋 매니지먼트", "조엘 그린블라트", "GOTHAM"), (1061768, "바우포스트 그룹", "세스 클라먼", "BAUPOST"), (949509, "오크트리 캐피털", "하워드 막스", "OAKTREE"), (1029160, "소로스 펀드 매니지먼트", "조지 소로스", "SOROS"), (1350694, "브리지워터 어소시에이츠", "레이 달리오가 세운 회사", "BRIDGEWATER"), (1037389, "르네상스 테크놀로지스", "제임스 사이먼스가 세운 회사", "RENAISSANCE")]
 def get(u): time.sleep(.15); return S.http(u, ua=UA, t=60)
@@ -87,6 +87,7 @@ def main():
         except Exception as e:
             bad.append(w[1]); print("13F 실패", w[1], type(e).__name__, str(e)[:80])
             if w[0] in prev: R.append(prev[w[0]] | dict(stale=1))
+            if "403" in str(e) or "429" in str(e): print("SEC가 이 네트워크의 접속을 거절해 멈춥니다. 다음 실행에서 다시 확인합니다"); R += [prev[x[0]] | dict(stale=1) for x in WHO[WHO.index(w) + 1:] if x[0] in prev]; bad += [x[1] for x in WHO[WHO.index(w) + 1:]]; break
     if not R:
         if not OUT.exists(): OUT.write_text(json.dumps(dict(at=0, bad=bad, ids={}, list=[])), encoding="utf-8")
         print("받은 13F가 없습니다"); raise SystemExit(3 if paths.LOCAL else 0)

@@ -42,4 +42,9 @@ class OldDates(unittest.TestCase):
         self.assertEqual(str(paths.utc(-252322200).date()), "1962-01-02"); self.assertEqual(str(paths.utc(0)), "1970-01-01 00:00:00+00:00")
 
 
+class Dst(unittest.TestCase):
+    def test_summer_midnight(self):
+        """겨울 시차(-5시간)로 여름 자정 봉을 읽어도 날짜가 하루 밀리지 않는다"""
+        import collect, datetime as D
+        ts = lambda *a: int(D.datetime(*a, tzinfo=D.timezone.utc).timestamp()); d = collect.bars([ts(2026, 7, 6, 4), ts(2026, 12, 7, 5), ts(2026, 7, 7, 13, 30)], [1, 2, 3], -18000); self.assertEqual(list(d), ["2026-07-06", "2026-12-07", "2026-07-07"])
 if __name__ == "__main__": unittest.main()

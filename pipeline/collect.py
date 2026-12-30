@@ -9,12 +9,17 @@ def get(u):
         try: return U.urlopen(U.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=40).read().decode()
         except Exception as e: err = e; time.sleep(3 * (i + 1))
     raise err
+def bars(ts, cl, off):
+    """일봉의 날짜. off 는 '지금' 시차라 서머타임 때의 자정 봉이 전날 23시로 밀린다. 2시간을 더해 제 날짜로 돌린다"""
+    return {str(paths.utc(a + off + 7200).date()): c for a, c in zip(ts, cl) if c}
 def yahoo(t, rng="2y"):
     r = json.loads(get(f"https://query1.finance.yahoo.com/v8/finance/chart/{P.quote(t)}?range={rng}&interval=1d"))["chart"]["result"][0]
     m, off = r["meta"], r["meta"]["gmtoffset"]
     day = lambda x: str(paths.utc(x + off).date())
-    d = {day(a): c for a, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if c}
-    last = day(m["regularMarketTime"]); d[last] = m["regularMarketPrice"]
+    d = bars(r["timestamp"], r["indicators"]["quote"][0]["close"], off)
+    last = day(m["regularMarketTime"])
+    if m.get("instrumentType") != "CRYPTOCURRENCY" and D.date.fromisoformat(last).weekday() == 6: last = str(D.date.fromisoformat(last) + D.timedelta(days=1))      # 일요일 밤에 열린 선물·환율은 월요일 거래분
+    d[last] = m["regularMarketPrice"]
     p = m["currentTradingPeriod"]["regular"]; now = time.time()
     return d, last if p["start"] <= now < p["end"] else None, m["regularMarketTime"], m.get("longName") or m.get("shortName") or t
 def main():
