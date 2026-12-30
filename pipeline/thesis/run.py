@@ -206,7 +206,9 @@ def export(store, en, H, meta):
     if rp.get("key") != key:
         R, full = en.replay(None); rp = dict(key=key, at=int(en.now.timestamp()), rules=R, list=[row(h) for h in full.values()]); put(DIR / "replay.json", rp)
         for f in DIR.glob("r-*.json"):
-            if f.stem[2:] not in full: f.unlink()
+            try:
+                if f.stem[2:] not in full: f.unlink()
+            except OSError: pass                                  # 윈도우에서 화면이 읽는 중이면 다음에 지운다
         for h in full.values(): put(DIR / f"r-{h['id']}.json", en.detail(h))
     for h in H.values():
         f = DIR / f"t-{h['id']}.json"
