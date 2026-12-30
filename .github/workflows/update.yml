@@ -10,7 +10,7 @@ concurrency: { group: pages, cancel-in-progress: false }
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       DART_API_KEY: ${{ secrets.DART_API_KEY }}
       ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
@@ -34,6 +34,8 @@ jobs:
       - run: python pipeline/dart.py
         continue-on-error: true
       - run: python pipeline/calendar_kst.py
+        continue-on-error: true
+      - run: python pipeline/listed.py
         continue-on-error: true
       - run: python pipeline/dart_all.py
         continue-on-error: true
