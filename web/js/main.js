@@ -6,7 +6,7 @@ import {store,save,toggleStar,setWeight,onSave,reload,KEY,tabs,scope,setScope,sc
 import {vs,keep,p,STN,kst,star,empty} from './ui.js';
 import {redraw as redrawCharts} from './chart.js';
 import {homePage,marketPage,macroPage,flowPage,feedPage,homeEvent,homeChange} from './home.js';
-import {scanPage,openPanel,closePanel,condEvent} from './scan.js';
+import {scanPage,openPanel,closePanel,condEvent,scanKey} from './scan.js';
 import {comparePage,openCompare,cmpEvent} from './compare.js';
 import {watchPage,watchEvent,groupDialog,infoOf,cur,addBar,undoToast,setGroupBench} from './watch.js';
 import {sectorsPage,sectorDetail} from './sector.js';
@@ -57,7 +57,7 @@ document.addEventListener('click',e=>{const t=e.target,c=s=>t.closest(s);let x;i
   if(x=c('[data-cmp]'))return openCompare(x.dataset.cmp);if(x=c('[data-cmpset]')){openCompare(x.dataset.cmpset);return}if(x=c('[data-gadd]'))return groupDialog(x.dataset.gadd,()=>{refresh();toast('저장했습니다')});
   if(x=c('[data-sort]')){const [k,f]=x.dataset.sort.split(':'),s=vs(k,{});s.dir=s.sort===f?-(s.dir??-1):f==='rk'||f==='n'?1:-1;s.sort=f;keep(k);return refresh()}if(x=c('[data-more]')){const s=vs(x.dataset.more,{});s.more=(s.more||60)+120;keep(x.dataset.more);return refresh()}
   for(const h of [homeEvent,condEvent,cmpEvent,watchEvent,notesEvent,adminEvent,settingsEvent])if(h(t,refresh))return;
-  if(x=c('[data-v]')){const i=x.dataset.v.indexOf('=');setV(x.dataset.v.slice(0,i),x.dataset.v.slice(i+1)==='0'?0:x.dataset.v.slice(i+1));return refresh()}
+  if(x=c('[data-v]:not([data-set])')){const i=x.dataset.v.indexOf('=');setV(x.dataset.v.slice(0,i),x.dataset.v.slice(i+1)==='0'?0:x.dataset.v.slice(i+1));return refresh()}
   /* 기존 화면의 조작 */
   if(x=c('[data-set]')){ui[x.dataset.set]=x.dataset.v;ui.news=40;return refresh()}if(t.id==='more'){ui.news+=40;return drawNews()}if(x=c('.cr button')){$$('button',x.parentNode).forEach(z=>z.setAttribute('aria-pressed',z===x));return draw()}
   if(x=c('[data-jump]'))return document.getElementById(x.dataset.jump)?.scrollIntoView();if(x=c('[data-go]')){const g=x.dataset.go;return g.startsWith('id:')?openS(g.slice(3)):void(location.hash=g)}
@@ -67,7 +67,7 @@ let it;document.addEventListener('input',e=>{const t=e.target;if(t.id==='nq'){ui
 document.addEventListener('change',e=>{const t=e.target;if(!ready)return;if(t.dataset.cond){const [i,k]=t.dataset.cond.split('.'),s=vs('scan',{});s.cond[i][k]=k==='x'?+t.value:t.value;keep('scan');return refresh()}if(t.dataset.wt)return setWeight(cur().id,t.dataset.wt,+t.value),refresh();if(t.id==='scope'){t.blur();return changeScope(t.value)}if(t.dataset.f==='watch.b'){setGroupBench(t.value);return refresh()}if(homeChange(t,refresh)||adminChange(t,refresh)||settingsChange(t,refresh))return;if(t.dataset.f&&t.type!=='search'){setV(t.dataset.f,t.type==='checkbox'?(t.checked?1:0):t.value);refresh()}});
 document.addEventListener('toggle',e=>{if(e.target.dataset?.note&&e.target.open)$$('[data-nperf]',e.target).forEach(notePerf)},true);
 let dragId=null;document.addEventListener('dragstart',e=>{dragId=e.target.closest?.('[data-drag]')?.dataset.drag??null});document.addEventListener('dragover',e=>{if(dragId&&e.target.closest('[data-drag]'))e.preventDefault()});document.addEventListener('drop',e=>{const r=e.target.closest?.('[data-drag]');if(!dragId||!r)return;e.preventDefault();const g=cur(),to=g.items.findIndex(i=>i.id===r.dataset.drag);import('./store.js').then(m=>{m.move(g.id,dragId,to);dragId=null;refresh()})});
-document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&!dlg.open&&ready){e.preventDefault();search()}if(e.key==='Escape'&&!dlg.open)closePanel()});
+document.addEventListener('keydown',e=>{if(ready&&page===scanPage&&!dlg.open&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&scanKey(e))return;if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&!dlg.open&&ready){e.preventDefault();search()}if(e.key==='Escape'&&!dlg.open)closePanel()});
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(redrawCharts,150)});addEventListener('storage',e=>{if(e.key===KEY){reload();if(!dlg.open)refresh()}});
 /* 시작과 5분마다 확인 */
 function fresh(){const o=['KR','US'].map(m=>scan[m]?`${m==='KR'?'한국':'미국'} 순위 ${kst(scan[m].at)}`:`${m==='KR'?'한국':'미국'} 순위 실패`).join(', ');$('#fresh').textContent=`시세 ${kst(status.at)}, ${o} 갱신(한국시간)`+(status.failed.length?`, ${status.failed.length}개 지표는 직전 정상값`:'')+(status.error?', 지금 새 자료를 받지 못해 화면의 값은 이전 것입니다':'')}
