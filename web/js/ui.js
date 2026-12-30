@@ -18,8 +18,8 @@ export const segs=(k,v,o)=>`<div class="seg" role="group">${o.map(([x,t])=>`<but
 export const sel=(k,v,o,l)=>`<label class="fs">${l?`<span>${l}</span>`:''}<select data-f="${esc(k)}">${o.map(([x,t])=>`<option value="${esc(x)}" ${String(x)===String(v)?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
 /* 화면별 상태(필터·정렬). 새로고침과 뒤로가기 뒤에도 유지 */
 /* 관심목록·탐색기는 마지막 그룹·정렬·필터를 기록에 남겨 프로그램을 껐다 켜도 유지한다 */
-const HOLD={watch:['g','perf','sort','dir','f'],scan:['mk','sort','dir']};const VS={};export function vs(k,def){if(!VS[k]){let x={};try{x=JSON.parse(sessionStorage.getItem('vs.'+k)||'{}')}catch{}VS[k]={...def,...(HOLD[k]?store().view?.[k]:{}),...x}}else for(const a in def)if(VS[k][a]===undefined)VS[k][a]=structuredClone(def[a]);return VS[k]}
-export const keep=k=>{try{sessionStorage.setItem('vs.'+k,JSON.stringify(VS[k]))}catch{}if(HOLD[k]&&VS[k]){const x=Object.fromEntries(HOLD[k].filter(a=>VS[k][a]!==undefined).map(a=>[a,VS[k][a]])),v=store().view??={};if(JSON.stringify(v[k])!==JSON.stringify(x)){v[k]=x;save()}}};
+const HOLD={watch:['g','perf','sort','dir','f'],scan:['mk','sort','dir'],scr:['mk','KR','US','wide','bad','sort','dir']};const VS={};export function vs(k,def){if(!VS[k]){let x={};try{x=JSON.parse(sessionStorage.getItem('vs.'+k)||'{}')}catch{}VS[k]={...def,...(HOLD[k]?structuredClone(store().view?.[k]??{}):{}),...x}}else for(const a in def)if(VS[k][a]===undefined)VS[k][a]=structuredClone(def[a]);return VS[k]}
+export const keep=k=>{try{sessionStorage.setItem('vs.'+k,JSON.stringify(VS[k]))}catch{}if(HOLD[k]&&VS[k]){const x=Object.fromEntries(HOLD[k].filter(a=>VS[k][a]!==undefined).map(a=>[a,structuredClone(VS[k][a])])),v=store().view??={};if(JSON.stringify(v[k])!==JSON.stringify(x)){v[k]=x;save()}}};
 /* 정렬 표. cols: {k,t,f(row),v(row),l(왼쪽 정렬),h(모바일에서 숨김)} */
 export function grid(key,cols,rows,st,o={}){
   const c=cols.find(c=>c.k===st.sort)??cols[0],d=st.dir??-1,val=c.v??(r=>r[c.k]),x=[...rows].sort((a,b)=>{const p=val(a),q=val(b);if(p==null||p!==p)return q==null||q!==q?0:1;if(q==null||q!==q)return -1;return (p<q?-1:p>q?1:0)*d}),n=st.more||o.n||60;

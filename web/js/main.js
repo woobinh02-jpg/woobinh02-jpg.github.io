@@ -7,13 +7,14 @@ import {vs,keep,p,STN,kst,star,empty} from './ui.js';
 import {redraw as redrawCharts} from './chart.js';
 import {homePage,marketPage,macroPage,flowPage,feedPage,homeEvent,homeChange} from './home.js';
 import {scanPage,openPanel,closePanel,condEvent,scanKey} from './scan.js';
+import {screenPage,screenEvent,screenInput,screenChange} from './screen.js';
 import {comparePage,openCompare,cmpEvent} from './compare.js';
 import {watchPage,watchEvent,groupDialog,infoOf,cur,addBar,undoToast,setGroupBench} from './watch.js';
 import {sectorsPage,sectorDetail} from './sector.js';
 import {stocksPage,stockDetail} from './stock.js';
 import {notesPage,thesisPage,replayPage,monthlyPage,tradesPage,notesEvent,notePerf} from './notes.js';
 import {settingsPage,settingsEvent,settingsChange,signals} from './settings.js';
-const PAGES={today:homePage,market:marketPage,macro:macroPage,sectors:sectorsPage,flow:flowPage,scan:scanPage,stock:stocksPage,watch:watchPage,compare:comparePage,notes:notesPage,thesis:thesisPage,replay:replayPage,monthly:monthlyPage,trades:tradesPage,feed:feedPage,settings:settingsPage};
+const PAGES={today:homePage,market:marketPage,macro:macroPage,sectors:sectorsPage,flow:flowPage,scan:scanPage,screen:screenPage,stock:stocksPage,watch:watchPage,compare:comparePage,notes:notesPage,thesis:thesisPage,replay:replayPage,monthly:monthlyPage,trades:tradesPage,feed:feedPage,settings:settingsPage};
 const ALIAS={sector:'sectors',news:'feed',home:'today','':'today'};
 let page=null,ready=false,seq=0;
 /* 주소 → 화면. 예전 주소(#today, #stock-005930, #sector-kr-semi 등)를 그대로 받는다 */
@@ -23,7 +24,7 @@ function resolve(h){h=ALIAS[h]??h;if(PAGES[h])return PAGES[h];
   return homePage}
 /* 순위에 있는 종목이면 나머지 종목 자료를 기다리지 않는다 */
 const resolvable=()=>{const c=location.hash.slice(7);return ['KR','US'].some(m=>scan[m]?.rows.some(r=>code(r.id)===c))};
-export async function refresh(){if(!ready)return;const n=++seq,main=$('#main'),f=document.activeElement,fk=f&&main.contains(f)?(f.dataset.f?`[data-f="${f.dataset.f}"]`:f.dataset.v?`[data-v="${CSS.escape(f.dataset.v)}"]`:f.dataset.sort?`[data-sort="${CSS.escape(f.dataset.sort)}"]`:null):null,pos=f?.selectionStart,open=$$('details[open][data-note]',main).map(d=>d.dataset.note),wx=$$('.gridw',main).map(g=>g.scrollLeft);
+export async function refresh(){if(!ready)return;const n=++seq,main=$('#main'),f=document.activeElement,fk=f&&main.contains(f)?(f.dataset.f?`[data-f="${f.dataset.f}"]`:f.dataset.v?`[data-v="${CSS.escape(f.dataset.v)}"]`:f.dataset.sort?`[data-sort="${CSS.escape(f.dataset.sort)}"]`:['scr','scrO','scrAdd'].map(k=>f.dataset[k]!=null&&`[data-${k==='scr'?'scr':k==='scrO'?'scr-o':'scr-add'}="${CSS.escape(f.dataset[k])}"]`).find(Boolean)??null):null,pos=f?.selectionStart,open=$$('details[open][data-note]',main).map(d=>d.dataset.note),wx=$$('.gridw',main).map(g=>g.scrollLeft);
   try{main.innerHTML=page.html()}catch(e){console.error(e);main.innerHTML='<p class="empty" data-state="fail">화면을 그리지 못했습니다. 새로고침하세요.</p>'}
   document.title=(page.title==='홈'?'':page.title+' | ')+'Market Screener';$$('[data-tab]').forEach(a=>a.dataset.tab===page.tab?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
   open.forEach(i=>{const d=$(`[data-note="${i}"]`,main);if(d)d.open=true});$$('.gridw',main).forEach((g,i)=>g.scrollLeft=wx[i]||0);if(fk){const e=$(fk,main);if(e){e.focus({preventScroll:true});if(pos!=null&&e.type==='search')e.setSelectionRange(pos,pos)}}
@@ -56,18 +57,18 @@ document.addEventListener('click',e=>{const t=e.target,c=s=>t.closest(s);let x;i
   if(c('[data-panelclose]'))return closePanel();if(x=c('[data-panel]')){e.preventDefault();return void openPanel(x.dataset.panel)}
   if(x=c('[data-cmp]'))return openCompare(x.dataset.cmp);if(x=c('[data-cmpset]')){openCompare(x.dataset.cmpset);return}if(x=c('[data-gadd]'))return groupDialog(x.dataset.gadd,()=>{refresh();toast('저장했습니다')});
   if(x=c('[data-sort]')){const [k,f]=x.dataset.sort.split(':'),s=vs(k,{});s.dir=s.sort===f?-(s.dir??-1):f==='rk'||f==='n'?1:-1;s.sort=f;keep(k);return refresh()}if(x=c('[data-more]')){const s=vs(x.dataset.more,{});s.more=(s.more||60)+120;keep(x.dataset.more);return refresh()}
-  for(const h of [homeEvent,condEvent,cmpEvent,watchEvent,notesEvent,adminEvent,settingsEvent])if(h(t,refresh))return;
+  for(const h of [homeEvent,condEvent,screenEvent,cmpEvent,watchEvent,notesEvent,adminEvent,settingsEvent])if(h(t,refresh))return;
   if(x=c('[data-v]:not([data-set])')){const i=x.dataset.v.indexOf('=');setV(x.dataset.v.slice(0,i),x.dataset.v.slice(i+1)==='0'?0:x.dataset.v.slice(i+1));return refresh()}
   /* 기존 화면의 조작 */
   if(x=c('[data-set]')){ui[x.dataset.set]=x.dataset.v;ui.news=40;return refresh()}if(t.id==='more'){ui.news+=40;return drawNews()}if(x=c('.cr button')){$$('button',x.parentNode).forEach(z=>z.setAttribute('aria-pressed',z===x));return draw()}
   if(x=c('[data-jump]'))return document.getElementById(x.dataset.jump)?.scrollIntoView();if(x=c('[data-go]')){const g=x.dataset.go;return g.startsWith('id:')?openS(g.slice(3)):void(location.hash=g)}
   if(x=c('[data-id]')){const h=hrefOf(x.dataset.id);if(h){if(dlg.open)dlg.close();location.hash=h;return}return openS(x.dataset.id)}if(x=c('[data-trial]'))return openT(+x.dataset.trial);
   if((x=c('[data-pick]'))&&!c('a,button,input'))return void openPanel(x.dataset.pick)});
-let it;document.addEventListener('input',e=>{const t=e.target;if(t.id==='nq'){ui.q=t.value;return drawNews()}if(t.dataset.f&&t.type==='search'){setV(t.dataset.f,t.value);clearTimeout(it);it=setTimeout(refresh,160)}else if(t.closest?.('[data-admin]'))return;if(t.dataset.mon){const [m,k]=t.dataset.mon.split('|');(store().months[m]??={})[k]=t.value;save()}if(t.dataset.memo){const i=cur().items.find(i=>i.id===t.dataset.memo);if(i){i.memo=t.value;save()}}});
-document.addEventListener('change',e=>{const t=e.target;if(!ready)return;if(t.dataset.cond){const [i,k]=t.dataset.cond.split('.'),s=vs('scan',{});s.cond[i][k]=k==='x'?+t.value:t.value;keep('scan');return refresh()}if(t.dataset.wt)return setWeight(cur().id,t.dataset.wt,+t.value),refresh();if(t.id==='scope'){t.blur();return changeScope(t.value)}if(t.dataset.f==='watch.b'){setGroupBench(t.value);return refresh()}if(homeChange(t,refresh)||adminChange(t,refresh)||settingsChange(t,refresh))return;if(t.dataset.f&&t.type!=='search'){setV(t.dataset.f,t.type==='checkbox'?(t.checked?1:0):t.value);refresh()}});
+let it;document.addEventListener('input',e=>{const t=e.target;if(screenInput(t))return;if(t.id==='nq'){ui.q=t.value;return drawNews()}if(t.dataset.f&&t.type==='search'){setV(t.dataset.f,t.value);clearTimeout(it);it=setTimeout(refresh,160)}else if(t.closest?.('[data-admin]'))return;if(t.dataset.mon){const [m,k]=t.dataset.mon.split('|');(store().months[m]??={})[k]=t.value;save()}if(t.dataset.memo){const i=cur().items.find(i=>i.id===t.dataset.memo);if(i){i.memo=t.value;save()}}});
+document.addEventListener('change',e=>{const t=e.target;if(!ready)return;if(screenChange(t))return;if(t.dataset.wt)return setWeight(cur().id,t.dataset.wt,+t.value),refresh();if(t.id==='scope'){t.blur();return changeScope(t.value)}if(t.dataset.f==='watch.b'){setGroupBench(t.value);return refresh()}if(homeChange(t,refresh)||adminChange(t,refresh)||settingsChange(t,refresh))return;if(t.dataset.f&&t.type!=='search'){setV(t.dataset.f,t.type==='checkbox'?(t.checked?1:0):t.value);refresh()}});
 document.addEventListener('toggle',e=>{if(e.target.dataset?.note&&e.target.open)$$('[data-nperf]',e.target).forEach(notePerf)},true);
 let dragId=null;document.addEventListener('dragstart',e=>{dragId=e.target.closest?.('[data-drag]')?.dataset.drag??null});document.addEventListener('dragover',e=>{if(dragId&&e.target.closest('[data-drag]'))e.preventDefault()});document.addEventListener('drop',e=>{const r=e.target.closest?.('[data-drag]');if(!dragId||!r)return;e.preventDefault();const g=cur(),to=g.items.findIndex(i=>i.id===r.dataset.drag);import('./store.js').then(m=>{m.move(g.id,dragId,to);dragId=null;refresh()})});
-document.addEventListener('keydown',e=>{if(ready&&page===scanPage&&!dlg.open&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&scanKey(e))return;if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&!dlg.open&&ready){e.preventDefault();search()}if(e.key==='Escape'&&!dlg.open)closePanel()});
+document.addEventListener('keydown',e=>{if(ready&&(page===scanPage||page===screenPage)&&!dlg.open&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&scanKey(e))return;if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&!dlg.open&&ready){e.preventDefault();search()}if(e.key==='Escape'&&!dlg.open)closePanel()});
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(redrawCharts,150)});addEventListener('storage',e=>{if(e.key===KEY){reload();if(!dlg.open)refresh()}});
 /* 시작과 5분마다 확인 */
 function fresh(){const o=['KR','US'].map(m=>scan[m]?`${m==='KR'?'한국':'미국'} 순위 ${kst(scan[m].at)}`:`${m==='KR'?'한국':'미국'} 순위 실패`).join(', ');$('#fresh').textContent=`시세 ${kst(status.at)}, ${o} 갱신(한국시간)`+(status.failed.length?`, ${status.failed.length}개 지표는 직전 정상값`:'')+(status.error?', 지금 새 자료를 받지 못해 화면의 값은 이전 것입니다':'')}

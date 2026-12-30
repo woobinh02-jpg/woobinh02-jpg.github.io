@@ -3,7 +3,7 @@
 import json, shutil, sys, time, warnings, datetime as D
 import numpy as np
 from concurrent.futures import ThreadPoolExecutor
-from . import source as S, stage as ST, shares as SH
+from . import source as S, stage as ST, shares as SH, tech as TC
 from .build import Market, load, HZ, TOP, f1
 from .score import MODEL, CORE, MIN_VAL, MIN_COVER, VERSION
 warnings.filterwarnings("ignore"); OUT = S.OUT / "scan"; KEEP = S.CACHE / "out"; RECON = 120; PAUSE = 30
@@ -61,6 +61,7 @@ def build(mk):
     put(OUT / f"rest-{mk}.json", dict(at=latest["at"], d=days[T], rows=[slim(r) for r in R if not r["ok"]]))      # 순위에 없는 종목은 첫 화면 뒤에 받는다
     put(OUT / f"latest-{mk}.json", latest)
     put(OUT / f"detail-{mk}.json", dict(d=days[T], ver=VERSION, k={r["id"]: M.detail(T, j) for j, r in enumerate(rows) if np.isfinite(M.total[T, j])}))
+    put(OUT / f"tech-{mk}.json", dict(at=latest["at"], d=days[T], cols=TC.COLS, k=TC.table(days, A, [r["id"] for r in rows], ST.PARAM[mk]["jump"])))      # 조건 검색 화면을 열 때만 받는다
     d0 = max(0, T - 483); put(OUT / f"days-{mk}.json", dict(d=days[d0:], b=[f1(x) for x in B[d0:]], prov=bool(prov)))
     for j, r in enumerate(rows):
         i = np.where(~np.isnan(M.C[d0:, j]))[0]
