@@ -60,22 +60,37 @@ def customs():
             d = sorted(m)
             if d: o += [S(f"exp:{hs}:{cc or 'ALL'}", f"{n} 수출액, {cn}", "백만 달러", "M", d, [round(m[k][0] / 1e6, 2) for k in d]), S(f"wgt:{hs}:{cc or 'ALL'}", f"{n} 수출중량, {cn}", "톤", "M", d, [round(m[k][1] / 1e3, 1) for k in d])]
     return o
+def why(e):
+    """제공처가 밝힌 거절 이유의 짧은 이름만. 키가 섞일 수 있는 문장은 남기지 않는다"""
+    try: b = e.read(4000).decode("utf-8", "replace")
+    except Exception: return ""
+    m = re.search(r'"code"\s*:\s*"([A-Z_]{4,40})"', b); return ", " + m[1] if m else ""
+KT = "https://kosis.kr/openapi/"
+def kj(path, **q):
+    r = json.loads(get(KT + path + "?" + P.urlencode(dict(apiKey=key("KOSIS_API_KEY"), format="json", jsonVD="Y", orgId="101") | q)))
+    if isinstance(r, dict) and r.get("err"):
+        if r["err"] in ("10", "11"): raise Wait("KOSIS가 키를 거절했습니다")
+        raise OSError(("KOSIS: " + str(r.get("errMsg")))[:70])
+    return r
+IND = r"^(제조업|.*(반도체|전자 ?부품|전기장비|자동차|화학|1차 ?금속|기계 및 장비|의약품|식료품|운송장비).*)$"
 def kosis():
-    """제조업 재고·출하 통계표를 이름으로 찾아 받는다. 표 번호는 개편 때 바뀔 수 있어 고정하지 않는다"""
-    k = key("KOSIS_API_KEY"); L = json.loads(get("https://kosis.kr/openapi/statisticsSearch.do?" + P.urlencode(dict(method="getList", apiKey=k, format="json", jsonVD="Y", searchNm="산업별 제조업 재고 출하 지수", resultCount=20))))
-    if isinstance(L, dict): raise Wait("KOSIS가 키를 거절했습니다") if L.get("err") in ("10", "11") else OSError(str(L.get("errMsg"))[:60])
-    T = [x for x in L if x.get("ORG_ID") == "101" and re.search(r"재고", x.get("TBL_NM", "")) and re.search(r"지수", x.get("TBL_NM", ""))]
-    if not T: raise OSError("알맞은 통계표를 찾지 못했습니다. CSV로 넣어 주세요")
-    r = json.loads(get("https://kosis.kr/openapi/Param/statisticsParameterData.do?" + P.urlencode(dict(method="getList", apiKey=k, format="json", jsonVD="Y", orgId="101", tblId=T[0]["TBL_ID"], itmId="ALL", objL1="ALL", prdSe="M", newEstPrdCnt=26)))); g = {}
-    if isinstance(r, dict): raise OSError(str(r.get("errMsg"))[:60])
+    """시도/산업별 광공업생산지수(DT_1F02001)의 전국 계절조정 생산·출하·재고와 제조업 재고율(DT_1F02013). 한 번에 4만 칸까지라 전국만 고른다"""
+    M = kj("statisticsData.do", method="getMeta", type="ITM", tblId="DT_1F02001"); all_ = next((x["ITM_ID"] for x in M if x.get("ITM_NM", "").strip() == "전국"), None); I = [x["ITM_ID"] for x in M if x.get("OBJ_ID") == "ITEM" and "계절조정" in x.get("ITM_NM", "")]
+    if not all_ or not I: raise ValueError("KOSIS 표 구성이 달라졌습니다")
+    q = dict(method="getList", itmId="".join(i + " " for i in I), prdSe="M", newEstPrdCnt=37); r = kj("Param/statisticsParameterData.do", tblId="DT_1F02001", objL1=all_, objL2="ALL", **q); g = {}
     for x in r:
-        if not re.search(r"제조업|반도체|전기장비|자동차|화학", x.get("C1_NM", "")) or x.get("DT") in (None, "", "-"): continue
-        g.setdefault((x["C1_NM"].strip(), x["ITM_NM"].strip(), x.get("UNIT_NM") or ""), {})[x["PRD_DE"][:4] + "-" + x["PRD_DE"][4:6]] = float(x["DT"])
-    return [S(f"kosis:{a}:{b}", f"{a} {b}", u, "M", sorted(m), [m[q] for q in sorted(m)], tbl=T[0]["TBL_NM"]) for (a, b, u), m in list(g.items())[:40]]
+        n, t = x.get("C2_NM", "").strip(), x.get("ITM_NM", ""); k = next((w for w in ("재고", "출하", "생산") if w in t), None)
+        if not k or not re.match(IND, n): continue
+        try: g.setdefault((n, k), {})[x["PRD_DE"][:4] + "-" + x["PRD_DE"][4:6]] = float(x["DT"])
+        except (ValueError, TypeError): continue                      # '-' 는 자료 없음이다. 0으로 바꾸지 않는다
+    if not g: raise ValueError("KOSIS 응답에 쓸 값이 없습니다")
+    o = [S(f"kosis:{n}:{k}", f"{n} {k}지수(계절조정)", "2020=100", "M", sorted(m), [m[d] for d in sorted(m)], tbl="시도/산업별 광공업생산지수", note="최근 두 달은 잠정치") for (n, k), m in sorted(g.items(), key=lambda z: (z[0][0] != "제조업", z[0]))[:45]]
+    m = {x["PRD_DE"][:4] + "-" + x["PRD_DE"][4:6]: float(x["DT"]) for x in kj("Param/statisticsParameterData.do", tblId="DT_1F02013", objL1="ALL", **q | dict(itmId="ALL")) if re.fullmatch(r"-?[\d.]+", str(x.get("DT")))}
+    return ([S("kosis:ratio", "제조업 재고율(재고÷출하)", "%", "M", sorted(m), [m[d] for d in sorted(m)], tbl="제조업 재고율", note="높아지면 만든 것이 덜 팔려 쌓인다는 뜻")] if m else []) + o
 def eia():
     k = key("EIA_API_KEY"); o = []
     for sid, id, n, u in (("PET.WCESTUS1.W", "eia:crude", "미국 원유 재고(전략비축유 제외)", "천 배럴"), ("NG.NW2_EPG0_SWO_R48_BCF.W", "eia:gas", "미국 천연가스 저장량", "십억 입방피트"), ("EBA.US48-ALL.D.HL", "eia:load", "미국 본토 전력수요", "MWh")):
-        j = json.loads(get(f"https://api.eia.gov/v2/seriesid/{sid}?" + P.urlencode(dict(api_key=k, length=5000)))); x = sorted((r["period"], float(r["value"])) for r in j["response"]["data"] if r.get("value") is not None)
+        j = json.loads(get(f"https://api.eia.gov/v2/seriesid/{sid}?" + P.urlencode(dict(api_key=k, length=5000)), **{"User-Agent": "MarketScreener/2.4 (personal research)"})); x = sorted((r["period"], float(r["value"])) for r in j["response"]["data"] if r.get("value") is not None)
         if id == "eia:load":                                      # 시간 자료 → 하루 평균(24시간이 다 있는 날만)
             m = {}; [m.setdefault(a[:10], []).append(b) for a, b in x]; x = [(a, round(sum(b) / len(b))) for a, b in sorted(m.items()) if len(b) >= 24]
         if x: o.append(S(id, n, u, "D" if id == "eia:load" else "W", [a for a, _ in x][-160:], [b for _, b in x][-160:], note="날씨와 계절에 크게 좌우됨" if id != "eia:crude" else ""))
@@ -117,7 +132,8 @@ def gscpi():
 CAP = {"MSFT": 789019, "GOOGL": 1652044, "AMZN": 1018724, "META": 1326801, "ORCL": 1341439}
 def capex():
     """미국 주요 기업의 분기 설비투자(현금흐름표). 누계 공시는 앞 분기를 빼서 분기로 만든다. AI 지출만 따로 추정하지 않는다"""
-    o = []; ua = "ThesisDesk research " + (os.getenv("TD_SEC_CONTACT") or "woobinh02-jpg@users.noreply.github.com")
+    o = []; ua = "ThesisDesk research " + (os.getenv("TD_SEC_CONTACT") or "")
+    if not os.getenv("TD_SEC_CONTACT"): raise Wait("연락용 이메일 등록 필요")
     for t, c in CAP.items():
         m = {}
         for tag in ("PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"):
@@ -183,7 +199,7 @@ def main(only=None):
                 if not new: raise ValueError("받은 값이 없습니다")
             except Wait as e: st, msg = "key", str(e)
             except Exception as e:
-                c = getattr(e, "code", None); st, msg = "fail", f"접속이 거절됐습니다(HTTP {c})" if c in (401, 403) else f"응답 오류(HTTP {c})" if c else (str(e)[:80] if type(e) in (OSError, ValueError) else type(e).__name__)
+                c = getattr(e, "code", None); w = why(e) if c else ""; st, msg = "fail", f"접속이 거절됐습니다(HTTP {c}{w})" if c in (401, 403) else f"응답 오류(HTTP {c})" if c else (str(e)[:80] if type(e) in (OSError, ValueError) else type(e).__name__)
         elif not f: st, msg = "hand", "직접 입력"
         x = [dict(s, src=id) for s in new] if new else keep.get(id, []) if st != "hand" else []; at = now if new else a.get("at")
         if hand.exists():

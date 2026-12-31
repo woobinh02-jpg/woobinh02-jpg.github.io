@@ -42,6 +42,10 @@ def data(r):
         for (n, t, p), a in zip(N, x):
             if a: v.set("Api/" + n, a)
     h = vault.have(v); ok = form(r, "공시·지표 키 등록", "각 기관에서 받은 키를 붙여 넣으세요(Ctrl+V). 제공처에 확인한 뒤 이 PC의 자격 증명 관리자에만 저장합니다. 비워 둔 칸은 지금 상태를 유지합니다.", [(f"{t}{' (등록됨)' if h[k] else ''}", True) for (n, t, p), k in zip(N, ("dart", "ecos", "fred", "portal", "kosis", "eia"))], check); out(bool(ok), "키를 저장했습니다" if ok else "취소했습니다")
+    if ok:                                                        # 넣은 키가 바로 쓰이도록 이어서 받는다
+        import subprocess
+        from . import place
+        subprocess.Popen([place.python(), "-m", "desk.jobs", "econ", "extra"], cwd=place.APP, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 def telegram(r):
     import re, urllib.request
     v = vault.open_vault()

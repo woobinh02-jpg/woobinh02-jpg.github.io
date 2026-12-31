@@ -7,7 +7,9 @@ ROOT, OUT, CACHE, STATE = paths.ROOT, paths.OUT, paths.CACHE, paths.STATE; PX = 
 SECTOR_US = {"Information Technology": "정보기술", "Communication Services": "커뮤니케이션", "Consumer Discretionary": "경기소비재", "Consumer Staples": "필수소비재", "Financials": "금융", "Industrials": "산업재",
              "Health Care": "헬스케어", "Energy": "에너지", "Materials": "소재", "Utilities": "유틸리티", "Real Estate": "부동산"}
 BENCH = {"KR": "^KS11", "US": "^GSPC"}
-def http(u, ua="Mozilla/5.0", t=40): return U.urlopen(U.Request(u, headers={"User-Agent": ua}), timeout=t).read()
+def http(u, ua="Mozilla/5.0", t=40):
+    if ".sec.gov/" in u and "@" not in ua: raise urllib.error.HTTPError(u, 403, "연락용 이메일 없음", None, None)      # SEC 는 연락처 없는 자동 접속을 받지 않는다. 묻지도 않는다
+    return U.urlopen(U.Request(u, headers={"User-Agent": ua}), timeout=t).read()
 def universe(mk):
     """[{id, name, sector, exch}] 와 종목군 설명"""
     if mk == "KR":

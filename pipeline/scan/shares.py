@@ -26,7 +26,7 @@ def us(rows):
     out = {}; t = D.date.today(); q = [(t.year - (1 if (t.month - 1) // 3 + 1 - k <= 0 else 0), ((t.month - 1) // 3 - k) % 4 + 1) for k in range(4)]; cik = {}
     for r in rows: cik.setdefault(r["cik"], []).append(r["id"])
     for y, n in reversed(q):
-        try: d = json.loads(S.http(f"https://data.sec.gov/api/xbrl/frames/dei/EntityCommonStockSharesOutstanding/shares/CY{y}Q{n}I.json", ua="ThesisDesk research woobinh02-jpg@users.noreply.github.com", t=90))
+        try: d = json.loads(S.http(f"https://data.sec.gov/api/xbrl/frames/dei/EntityCommonStockSharesOutstanding/shares/CY{y}Q{n}I.json", ua="ThesisDesk research " + (os.getenv("TD_SEC_CONTACT") or ""), t=90))
         except Exception as e: print("SEC", y, n, type(e).__name__, str(e)[:60]); continue
         for x in d["data"]:
             if len(cik.get(x["cik"], [])) == 1 and x["val"] > 1e6: out[cik[x["cik"]][0]] = dict(n=int(x["val"]), d=x["end"], src="SEC XBRL")

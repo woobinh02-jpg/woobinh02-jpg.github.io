@@ -142,6 +142,7 @@ class Http(http.server.BaseHTTPRequestHandler):
         if a == "contact":
             t = str(b.get("t") or "").strip()
             if t and not re.fullmatch(r"[\w.+-]{1,64}@[\w-]+(\.[\w-]+)+", t): return 400, dict(err="이메일 주소 형식이 아닙니다")
+            if re.search(r"@(naver\.com|.*noreply\..*)$", t, re.I): return 400, dict(err="SEC가 이 메일 주소를 받아 주지 않습니다. 학교 메일이나 Gmail 주소를 넣어 주세요")
             place.machine(contact=t); t and spawn("desk.jobs", "extra", "f13"); return
         if a == "book":
             import base64
