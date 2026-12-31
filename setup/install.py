@@ -1,10 +1,28 @@
 """설치 도우미. install.bat 이 실행한다. 개인 자료(data, backup)는 건드리지 않고 프로그램(app)만 새것으로 바꾼다."""
-import os, pathlib, shutil, struct, subprocess, sys, zipfile
+import os, pathlib, shutil, struct, subprocess, sys, time, zipfile
 HERE = pathlib.Path(__file__).resolve().parent; HOME = pathlib.Path(os.getenv("THESIS_HOME") or pathlib.Path.home() / "ThesisDesk"); APP, NEW, OLD, ENV = HOME / "app", HOME / "app.new", HOME / "app.old", HOME / "env"
 PY = ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python"); PYW = PY.with_name("pythonw.exe") if os.name == "nt" else PY
 def say(n, t): print(f"[{n}/6] {t}", flush=True)
 def bye(t): print("\n설치하지 못했습니다.\n" + t); sys.exit(1)
 def run(*a, **k): return subprocess.run([str(x) for x in a], **k)
+def swap(tries=8, wait=2):
+    """폴더째 바꾼다. 윈도우에서 다른 작업이 폴더를 잡고 있으면 잠시 기다리고, 그래도 안 되면 폴더는 두고 안의 파일만 바꾼다"""
+    for i in range(tries):
+        try:
+            if APP.exists(): APP.replace(OLD)
+            NEW.replace(APP); return "rename"
+        except OSError:
+            if not APP.exists() and OLD.exists(): OLD.replace(APP)
+            if i == 0: print("  이전 작업이 끝나기를 잠시 기다립니다", flush=True)
+            time.sleep(wait)
+    print("  폴더가 사용 중이라 안의 파일만 새것으로 바꿉니다", flush=True); shutil.rmtree(OLD, ignore_errors=True); shutil.copytree(APP, OLD)
+    try:
+        shutil.copytree(NEW, APP, dirs_exist_ok=True)
+        for f in [x for x in APP.rglob("*") if x.is_file() and not (NEW / x.relative_to(APP)).exists()]:
+            try: f.unlink()
+            except OSError: pass                     # 남은 옛 파일은 쓰이지 않는다
+    except OSError: shutil.copytree(OLD, APP, dirs_exist_ok=True); raise
+    shutil.rmtree(NEW, ignore_errors=True); return "copy"
 def main():
     if sys.version_info < (3, 10) or struct.calcsize("P") != 8: bye(f"64비트 파이썬 3.10 이상이 필요합니다(지금 {sys.version.split()[0]}). python.org 에서 새로 받으세요.")
     z = HERE / "program.zip"
@@ -22,12 +40,8 @@ def main():
         if any(n.startswith("/") or ".." in pathlib.PurePosixPath(n).parts for n in f.namelist()): bye("program.zip 이 올바르지 않습니다.")
         f.extractall(NEW)
     if run(PY, "-c", "import desk.server, desk.backup, desk.jobs, desk.dialogs", cwd=NEW, env=os.environ | dict(THESIS_HOME=str(HOME))).returncode: shutil.rmtree(NEW, ignore_errors=True); bye("새 프로그램이 이 PC 에서 열리지 않아 이전 상태를 그대로 두었습니다.")
-    try:
-        if APP.exists(): APP.replace(OLD)
-        NEW.replace(APP)
-    except OSError as e:
-        if not APP.exists() and OLD.exists(): OLD.replace(APP)
-        bye(f"프로그램 폴더를 바꾸지 못했습니다({type(e).__name__}). 열려 있는 프로그램을 닫고 다시 실행하세요. 이전 프로그램은 그대로입니다.")
+    try: swap()
+    except OSError as e: bye(f"프로그램 폴더를 바꾸지 못했습니다({type(e).__name__}: {getattr(e, 'filename', '')}). 노트북을 다시 시작한 뒤 바로 install.bat 을 실행하세요. 이전 프로그램은 그대로입니다.")
     shutil.rmtree(OLD, ignore_errors=True)
     if run(PY, "-c", "from desk import db, jobs; db.init(); jobs.seed()", cwd=APP).returncode: bye("자료 폴더를 준비하지 못했습니다.")
     if run(PY, "-c", "import tkinter", stderr=subprocess.DEVNULL).returncode: print("  [주의] 이 파이썬에는 창 기능(tkinter)이 없어 키 파일을 고르는 창이 열리지 않습니다. python.org 의 파이썬으로 다시 설치하세요.")
