@@ -7,7 +7,7 @@ MODEL = [("power", "강도", 45, [("x20", 20, "동일가중 20일 시장 대비"
          ("breadth", "확산", 25, [("beat", 15, "20일 수익률이 전체 종목의 가운데 값을 넘은 구성 종목", "%"), ("a20", 10, "20일선 위 구성 종목", "%")]),
          ("money", "돈", 20, [("s20", 10, "거래대금 비중 5일 평균 ÷ 20일 평균", "배"), ("s60", 10, "거래대금 비중 5일 평균 ÷ 60일 평균", "배")]),
          ("hold", "지속", 10, [("days", 10, "최근 20거래일 가운데 20일 성과가 상위 30%였던 날", "일")])]
-TOP, MID, MIN_DAYS, SWITCH = .3, .6, 3, 3
+TOP, MID, MIN_DAYS, SWITCH, LIQ = .3, .6, 3, 3, 70
 def weighted(r1, mc, E, sec, S):
     """전날 시가총액으로 가중한 섹터 지수. 시가총액을 아는 종목이 3개 미만인 날은 비운다"""
     T = len(r1); o = np.full((T, S), NAN); w = lag(mc, 1); ok = np.isfinite(r1) & np.isfinite(w) & np.vstack([E[:1], E[:-1]])
@@ -45,25 +45,25 @@ def state(Q, t, k):
     if rec >= MIN_DAYS: return ("주도력 둔화" if rk <= max(1, N * MID) and v["x20"] > 0 else "주도권 이탈"), why
     return "비주도", why
 def eligible(M):
-    """선도주 자격: 정식 순위 종목이 3개 이상인 섹터에서, 20일 동안 시장과 섹터 동료를 모두 이겼고, 섹터 안 거래대금이 중간 이상이며, 추세가 무너지지 않은 종목"""
+    """선도주 자격: 정식 순위 종목이 3개 이상인 섹터에서, 20일 동안 시장과 섹터 동료를 모두 이겼고, 섹터 안 20일 평균 거래대금이 상위 30%이며, 추세가 무너지지 않은 종목"""
     f = M.f; n = np.zeros(M.C.shape)
     for k in range(len(M.secs)): j = M.sec == k; n[:, j] = (M.ok[:, j]).sum(1)[:, None]
-    return M.ok & (n >= 3) & (f["mx20"] > 0) & (f["sx20"] > 0) & (f["vrank"] >= 50) & (M.stage != 7)
+    return M.ok & (n >= 3) & (f["mx20"] > 0) & (f["sx20"] > 0) & (f["vrank"] >= LIQ) & (M.stage != 7)
 def leaders(M, el):
-    """(날짜×섹터 선도주 번호, 교체 기록). 자격을 갖춘 종목 중 점수 1위. 3거래일 연속 밀리거나 자격을 잃어야 바뀐다. 자격을 갖춘 종목이 없으면 -1"""
+    """(날짜×섹터 선도주 번호, 교체 기록). 자격을 갖춘 종목 중 점수 1위. 같은 종목이 3거래일 연속 앞서거나, 지금 선도주가 3거래일 연속 자격을 잃어야 바뀐다. 자격을 갖춘 종목이 없으면 -1"""
     T, S = len(M.days), len(M.secs); L = np.full((T, S), -1); log = [[] for _ in range(S)]
     g = lambda x: f"{x:.1f}"
     for k in range(S):
-        j = np.where(M.sec == k)[0]; cur = prev = -1; run = 0
+        j = np.where(M.sec == k)[0]; cur = prev = cand = -1; run = lost = 0
         for t in range(M.t0, T):
             w = np.where(el[t, j], M.total[t, j], -1); top = int(j[int(np.argmax(w))]) if len(j) and w.max() > 0 else -1
             if cur < 0: new = top
             else:
-                run = run + 1 if top != cur else 0; new = top if run >= SWITCH else cur
+                run = 0 if top in (cur, -1) else run + 1 if top == cand else 1; cand = top; lost = 0 if el[t, cur] else lost + 1; new = top if max(run, lost) >= SWITCH else cur
             if new != cur:
                 if new >= 0 and prev >= 0 and new != prev:
-                    lost = not el[t, prev]; r = lambda i: M.f["r20"][t, i]; log[k].append(dict(d=M.days[t], a=M.rows[prev]["id"], b=M.rows[new]["id"], why=("이전 선도주가 자격을 잃음, " if lost else "") + f"점수 {g(M.total[t, new])} 대 {g(M.total[t, prev])}, 20일 수익률 {g(r(new))}% 대 {g(r(prev))}%"))
+                    r = lambda i: M.f["r20"][t, i]; log[k].append(dict(d=M.days[t], a=M.rows[prev]["id"], b=M.rows[new]["id"], why=("이전 선도주가 자격을 잃음, " if not el[t, prev] else "") + f"점수 {g(M.total[t, new])} 대 {g(M.total[t, prev])}, 20일 수익률 {g(r(new))}% 대 {g(r(prev))}%"))
                 if new >= 0: prev = new
-                cur = new; run = 0
+                cur = new; run = lost = 0; cand = -1
             L[t, k] = cur
     return L, log
