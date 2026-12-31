@@ -28,6 +28,7 @@ YAHOO = [l.split("|") for l in """^KS11|코스피|index|KR|pt
 434730.KS|원자력|sector|KR|원
 069500.KS|KODEX 200 (코스피200 ETF)|bench|KR|원
 229200.KS|KODEX 코스닥150 (ETF)|bench|KR|원
+329200.KS|한국 리츠 (TIGER 리츠부동산인프라 ETF)|bench|KR|원
 SPY|S&P 500 ETF|bench|US|$
 XLK|정보기술|sector|US|$
 XLC|커뮤니케이션|sector|US|$

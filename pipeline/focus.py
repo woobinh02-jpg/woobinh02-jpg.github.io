@@ -1,8 +1,9 @@
 """먼저 볼 매크로 지표. 점수는 확인할 순서이지 수익률 전망이 아니다. 항목 점수는 0~100 이고, 화면이 사용자 가중치로 다시 더한다.
-a 변화의 이례성, u 발표 임박도, c 연관 자산의 동반 변화, i 새 정보. 관심 산업과의 관련성은 개인 기록이 필요해 화면에서만 계산한다"""
+a 변화의 이례성, m 시장 반응도, v 자산 가격 변동성(impact.py), u 발표 임박도, c 연관 자산의 동반 변화, i 새 정보. 관심 산업과의 관련성은 개인 기록이 필요해 화면에서만 계산한다"""
 import re
+import impact
 from vol import closes
-WEIGHT = dict(a=30, u=20, r=20, c=20, i=10)
+WEIGHT = dict(m=25, v=20, a=20, u=15, r=10, c=5, i=5)
 # k 묶음, fam 같은 계열은 하나만 추천, ids [주 지표, 함께 보이는 지표…], sec 관련 산업, tag 뉴스 분류, ev 일정 제목, co 연관 자산과 흔한 방향, why·alt 해석과 반대 시나리오, next 다음에 볼 것
 G = [
  dict(k="us10", fam="금리", t="미국 10년 금리의 구성", ids=["UST10Y", "TIPS10Y", "BEI10Y"], sec=["인터넷·게임", "바이오", "은행", "보험", "정보기술", "금융", "부동산"], tag=["금리·연준"], ev="FOMC|소비자물가|고용", co=["DX-Y.NYB", "GC=F", "^NDX"], why="실질금리가 오르면 먼 미래의 이익을 보고 사는 성장주의 할인율 부담이 커집니다.", alt="성장 기대 때문에 오른 금리라면 주식이 함께 오를 수 있습니다.", see="실질금리와 기대인플레이션 가운데 어느 쪽이 움직였는지", q="관찰 기간을 바꿔도 같은 설명이 성립하는가?"),
@@ -48,9 +49,9 @@ def rates(S):
         return w + (f"이고 두 요인의 차이가 {g}bp로 비슷합니다" if g < 3 else f"이고 {'실질금리' if abs(r) > abs(b) else '기대인플레이션 지표'} 쪽 변화가 더 컸습니다")
     t = ". ".join(say(*z) for z in o[:2]); dom = [None if abs(abs(r) - abs(b)) < 3 else "r" if abs(r) > abs(b) else "b" for _, _, r, b in o[:2]]
     return dict(d=d[-1] if d else None, rows=o, text=(t + "." if t else "") + (" 기간에 따라 큰 쪽이 달라 한 가지 이유로 설명하기 어렵습니다." if len(dom) == 2 and None not in dom and dom[0] != dom[1] else ""))
-def build(S, E, events, issues, today, seen=None):
+def build(S, E, events, issues, today, seen=None, pubs=None):
     import datetime as D
-    E = {e["id"]: e for e in E.get("items", [])}; out = []; t0 = D.date.fromisoformat(today); near = lambda n: 100 if n <= 1 else 85 if n <= 2 else 65 if n <= 4 else 40 if n <= 7 else 20 if n <= 14 else 0; ab = {}
+    E = {e["id"]: e for e in E.get("items", [])}; out = []; A = impact.assets(S); t0 = D.date.fromisoformat(today); near = lambda n: 100 if n <= 1 else 85 if n <= 2 else 65 if n <= 4 else 40 if n <= 7 else 20 if n <= 14 else 0; ab = {}
     def an(i):
         if i not in ab: x = kind(i, S, E); ab[i] = (x, moves(x)) if x and len(x["v"]) > 6 else (None, [])
         return ab[i]
@@ -68,7 +69,9 @@ def build(S, E, events, issues, today, seen=None):
             x, m = an(i)
             if x and len(m) > 1 and score(m) is not None: co.append([i, x["name"], m[1][1], m[1][2], score(m)])
         inf = [x for x in issues if set(x.get("g", [])) & set(g["tag"]) and x["age"] <= 24]; ns = len({s for x in inf for s in x["src"]}) + sum(x.get("off", 0) for x in inf)
-        s = dict(a=a, u=near((D.date.fromisoformat(nx["d"]) - t0).days) if nx else None, c=round(sum(z[4] for z in co) / len(co)) if co else None, i=min(100, ns * 15))
-        out.append({k: g[k] for k in ("k", "fam", "t", "sec", "why", "alt", "see", "q")} | dict(rows=rows, co=co, next=nx and dict(d=nx["d"], t=nx["t"], title=nx["title"], src=nx["src"]), s=s, n=len(inf), iss=[x["id"] for x in inf[:3]]))
+        im = impact.measure(g["k"], g["ids"][0], ab[g["ids"][0]][0], (pubs or {}).get(g["k"]), A)
+        s = dict(a=a, m=im and im["m"], v=im and im["v"], u=near((D.date.fromisoformat(nx["d"]) - t0).days) if nx else None, c=round(sum(z[4] for z in co) / len(co)) if co else None, i=min(100, ns * 15))
+        out.append({k: g[k] for k in ("k", "fam", "t", "sec", "why", "alt", "see", "q")} | dict(rows=rows, im=im and dict(how=im["how"], rows=im["rows"]), co=co, next=nx and dict(d=nx["d"], t=nx["t"], title=nx["title"], src=nx["src"]), s=s, n=len(inf), iss=[x["id"] for x in inf[:3]]))
     up = [e for e in events if e["level"] >= 2 and 0 <= (D.date.fromisoformat(e["d"]) - t0).days <= 14][:6]
-    return dict(w=WEIGHT, items=out, up=[e | dict(k=next((g["k"] for g in G if g["ev"] and re.search(g["ev"], e["title"])), None)) for e in up], rates=rates(S))
+    mid = {k: sorted(z)[len(z) // 2] if (z := [g["s"][k] for g in out if g["s"][k] is not None]) else None for k in ("m", "v")}      # 발표일 기록이 없어 재지 못한 지표는 잰 지표들의 가운데 값으로 본다. 빼면 오히려 순위가 올라간다
+    return dict(w=WEIGHT, items=out, mid=mid, av=impact.table(A), up=[e | dict(k=next((g["k"] for g in G if g["ev"] and re.search(g["ev"], e["title"])), None)) for e in up], rates=rates(S))

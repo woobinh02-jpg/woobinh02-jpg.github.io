@@ -1,7 +1,7 @@
 """시황·사건·재무·13F 계산 시험. 여기 쓰는 값은 모두 시험용 가상 값이며 화면에 나가지 않는다"""
 import datetime as D, math, pathlib, sys, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "pipeline"))
-import brief as B, deals as DL, f13 as F, focus as FO, funds as FU, issues as I, research as R, vol as V
+import brief as B, deals as DL, f13 as F, focus as FO, funds as FU, impact as IM, issues as I, research as R, vol as V
 KST = D.timezone(D.timedelta(hours=9)); ts = lambda s: int(D.datetime.fromisoformat(s + "+09:00").timestamp())
 def ser(v, unit="", live=None, d0="2025-01-01", id="X"): a = D.date.fromisoformat(d0); return dict(id=id, name=id, unit=unit, live=live, d=[str(a + D.timedelta(days=i)) for i in range(len(v))], v=v)
 class Vol(unittest.TestCase):
@@ -19,6 +19,21 @@ class Focus(unittest.TestCase):
         m = FO.moves(dict(d=[], v=[2 + i * .001 for i in range(300)], unit="%", per="D")); s.assertEqual(m[1][2], "bp"); s.assertAlmostEqual(m[1][1], .5, 3); s.assertEqual(FO.moves(dict(d=[], v=[100, 110] * 30, unit="원", per="D"))[0][2], "%")
         d = [f"{2024 + i // 12}-{i % 12 + 1:02d}" for i in range(30)]; m = FO.moves(dict(d=d, v=[2.] * 29 + [2.3], unit="%", per="M")); s.assertEqual(m[0][:4], [1, .3, "%p", 100])
     def test_missing_month_is_not_a_one_month_change(s): d = [f"2025-{i:02d}" for i in range(1, 10)] + ["2025-11"]; s.assertEqual([x[0] for x in FO.moves(dict(d=d, v=[1.] * 9 + [5.], unit="%", per="M"))], [3])
+class Impact(unittest.TestCase):
+    def pair(s, big):
+        """닷새마다 지표가 크게 움직이고, 그날 자산도 big 배로 움직인다"""
+        x, y = [100.0], [100.0]
+        for i in range(1, 400): hot = i % 5 == 0; sg = 1 if i // 5 % 2 else -1; x.append(x[-1] * (1 + sg * (.03 if hot else .002 + i % 7 * .0005))); y.append(y[-1] * (1 + sg * (.01 * big if hot else .01 * (.8 + i % 3 * .2))))
+        return ser(x), ser(y, id="^GSPC")
+    def go(s, big, k="oil"): a, b = s.pair(big); return IM.measure(k, "CL=F", dict(d=a["d"], v=a["v"], unit="$", per="D"), None, IM.assets({"^GSPC": b}))
+    def test_ratio_and_score(s): r = s.go(1.6)["rows"][0]; s.assertAlmostEqual(r["x"], 1.6, 1); s.assertTrue(50 <= r["s"] <= 70); s.assertEqual(r["n"], 50)
+    def test_no_reaction_is_zero(s): o = s.go(1.0); s.assertEqual((o["m"], o["v"]), (0, 0))
+    def test_never_measures_itself(s): s.assertIsNone(s.go(1.6, "vix"))
+    def test_monthly_needs_real_release_dates(s):
+        a, b = s.pair(1.6); x = dict(d=["2025-01"], v=[1.], unit="%", per="M"); A = IM.assets({"^GSPC": b}); s.assertIsNone(IM.measure("cpi", "CPILFESL", x, None, A)); o = IM.measure("cpi", "CPILFESL", x, b["d"][100::25], A); s.assertEqual(o["how"], "pub"); s.assertGreater(o["m"], 40)
+    def test_korea_reacts_next_trading_day(s): d = ["2026-01-02", "2026-01-05", "2026-01-20"]; s.assertEqual(IM.land(d, ["2026-01-02", "2026-01-05"], True), {"2026-01-05"}); s.assertEqual(IM.land(d, ["2026-01-02", "2026-01-03"], False), {"2026-01-02"})
+    def test_yield_in_bp(s): s.assertAlmostEqual(IM.steps([("a", 4.0), ("b", 4.05)], True)[0][1], 5, 6)
+    def test_pubs(s): s.assertEqual(R.pubs({"series": [dict(id="first:CPIAUCSL", pub=["2026-01-13"])]}), {"cpi": ["2026-01-13"]}); s.assertEqual(R.pubs(None), {})
 class Issue(unittest.TestCase):
     def setUp(s): s.n = I.Names([dict(n="삼성SDI", id="006400.KS"), dict(n="한화시스템", id="272210.KS"), dict(n="동부건설", id="005960.KS"), dict(n="대상", id="001680.KS"), dict(n="우리바이오", id="082850.KQ")])
     def nw(s, t, at="2026-12-30T10:00:00", src="가", u=None): return dict(t=t, u=u or "https://x/" + t, s=src, at=ts(at), g=[], k=[])
