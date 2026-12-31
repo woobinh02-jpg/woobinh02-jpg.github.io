@@ -15,9 +15,9 @@ class Swap(unittest.TestCase):
         s.check()
     def test_failed_copy_restores(s):
         c = I.shutil.copytree
-        def f(a, b, **k):
+        def f(a, b, *r, **k):
             if a == I.NEW: (I.APP / "desk/a.py").write_text("half"); raise PermissionError
-            return c(a, b, **k)
+            return c(a, b, *r, **k)
         with mock.patch.object(pathlib.Path, "replace", side_effect=PermissionError), mock.patch.object(I.shutil, "copytree", f), s.assertRaises(PermissionError): I.swap(1, 0)
         s.assertEqual((I.APP / "desk/a.py").read_text(), "old")
 if __name__ == "__main__": unittest.main()
