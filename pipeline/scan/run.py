@@ -3,7 +3,7 @@
 import json, shutil, sys, time, warnings, datetime as D
 import numpy as np
 from concurrent.futures import ThreadPoolExecutor
-from . import source as S, stage as ST, shares as SH, tech as TC
+from . import sector as SC, source as S, stage as ST, shares as SH, tech as TC
 from .build import Market, load, HZ, TOP, f1
 from .score import MODEL, CORE, MIN_VAL, MIN_COVER, VERSION
 warnings.filterwarnings("ignore"); OUT = S.OUT / "scan"; KEEP = S.CACHE / "out"; RECON = 120; PAUSE = 30
@@ -55,7 +55,7 @@ def slim(r): return r if r["ok"] else {k: v for k, v in r.items() if v is not No
 FULL = 200
 def snapshot(M, t, rows, meta, kind, **kw):
     R = [M.row(t, j) for j in range(len(rows))]; R.sort(key=lambda r: (r["rk"] is None, r["rk"] or 0, -(r["sc"] or 0)))
-    return dict(mk=M.mk, d=M.days[t], kind=kind, ver=VERSION, at=int(time.time()), top=TOP, uni=meta["uni"], n=len(rows), ok=int(M.ok[t].sum()), bench=dict(id=S.BENCH[M.mk], c=f1(M.B[t]), **{f"r{n}": f1((M.B[t] / M.B[t - n] - 1) * 100) for n in (1, 5, 20, 60)}), breadth=M.breadth(t), turn=M.turnover(t), secs=[{k: v for k, v in z.items() if k not in ("log",)} for z in M.sectors(t)], cols=COLS, rows=[[r[c] for c in COLS] for r in R if r["sc"] is not None and (len(rows) < 1000 or (r["rk"] or 9999) <= FULL or r["st"] in (1, 2) and r["rk"])], rest=[[r["id"], r["rk"], r["sc"], r["st"]] for r in R if len(rows) >= 1000 and r["rk"] and r["rk"] > FULL and r["st"] not in (1, 2)], **kw)
+    return dict(mk=M.mk, d=M.days[t], kind=kind, ver=VERSION, sver=SC.VERSION, at=int(time.time()), top=TOP, uni=meta["uni"], n=len(rows), ok=int(M.ok[t].sum()), bench=dict(id=S.BENCH[M.mk], c=f1(M.B[t]), **{f"r{n}": f1((M.B[t] / M.B[t - n] - 1) * 100) for n in (1, 5, 20, 60)}), breadth=M.breadth(t), turn=M.turnover(t), secs=[{k: v for k, v in z.items() if k not in ("log",)} for z in M.sectors(t)], cols=COLS, rows=[[r[c] for c in COLS] for r in R if r["sc"] is not None and (len(rows) < 1000 or (r["rk"] or 9999) <= FULL or r["st"] in (1, 2) and r["rk"])], rest=[[r["id"], r["rk"], r["sc"], r["st"]] for r in R if len(rows) >= 1000 and r["rk"] and r["rk"] > FULL and r["st"] not in (1, 2)], **kw)
 def build(mk):
     t0 = time.time(); print('@P ' + json.dumps(dict(stage=f'{mk} 시세 확인', total=0, done=0))); rows, uni = S.universe(mk); px, prov, at, bad = collect(mk, rows); sh = SH.load(); nodata = [r["id"] for r in rows if not px[r["id"]]]; rows = [r for r in rows if px[r["id"]]]
     for r in rows: r["first"] = (px[r["id"]] or {}).get("meta", {}).get("first")
@@ -64,7 +64,7 @@ def build(mk):
     if n_ok < .7 * len(rows): raise RuntimeError(f"{mk} 유효 종목 {n_ok}/{len(rows)}")
     meta = dict(uni=uni); R = [M.row(T, j) for j in range(len(rows))]; R.sort(key=lambda r: (r["rk"] is None, r["rk"] or 0, -(r["sc"] or 0))); names = {r["id"]: r["name"] for r in rows}
     hb = [M.breadth(t) | dict(d=days[t]) for t in range(max(1, T - 119), T + 1)]
-    latest = dict(mk=mk, ver=VERSION, at=int(time.time()), px_at=at, d=days[T], prev=days[T - 1], prov=prov, fin=days[fin], uni=uni, n=len(rows), valid=n_ok, ok=int(M.ok[T].sum()), mcap=int(np.isfinite(M.f["mcap"][T]).sum()), failed=[x[0] for x in bad][:50], nodata=len(nodata), minval=MIN_VAL[mk], top=TOP, bench=dict(id=S.BENCH[mk], c=f1(B[T]), **{f"r{n}": f1((B[T] / B[T - n] - 1) * 100) for n in (1, 5, 20, 60, 120)}),
+    latest = dict(mk=mk, ver=VERSION, sver=SC.VERSION, at=int(time.time()), px_at=at, d=days[T], prev=days[T - 1], prov=prov, fin=days[fin], uni=uni, n=len(rows), valid=n_ok, ok=int(M.ok[T].sum()), mcap=int(np.isfinite(M.f["mcap"][T]).sum()), failed=[x[0] for x in bad][:50], nodata=len(nodata), minval=MIN_VAL[mk], top=TOP, bench=dict(id=S.BENCH[mk], c=f1(B[T]), **{f"r{n}": f1((B[T] / B[T - n] - 1) * 100) for n in (1, 5, 20, 60, 120)}),
                   breadth=M.breadth(T), turn=M.turnover(T), secs=[dict(z, dsp=M.sec_spread(T, z['ix']), ix=[f1(x) for x in M.sidx[max(0, T - 259):T + 1, k]]) for z in M.sectors(T) for k in [z["ix"]]], hb=hb, rows=[slim(r) for r in R if r["ok"]], more=sum(not r["ok"] for r in R), out={k: sum(r.get("wy") == k for r in R) for k in ("halt", "low", "short", "cover")})
     put(OUT / f"rest-{mk}.json", dict(at=latest["at"], d=days[T], rows=[slim(r) for r in R if not r["ok"]]))      # 순위에 없는 종목은 첫 화면 뒤에 받는다
     put(OUT / f"latest-{mk}.json", latest)
@@ -99,7 +99,7 @@ def build(mk):
     print(mk, days[T], prov or "확정", f"유효 {n_ok}/{len(rows)}, 자료 없음 {len(nodata)} {nodata[:5]}, 정식 {latest['ok']}, 시총 {latest['mcap']}, 실패 {len(bad)}, {time.time() - t0:.0f}초")
 def main():
     if KEEP.exists(): shutil.copytree(KEEP, OUT, dirs_exist_ok=True)      # 이번에 실패하면 직전 정상 결과가 그대로 나간다
-    put(OUT / "model.json", dict(ver=VERSION, top=TOP, core=CORE, min_cover=MIN_COVER, model=[dict(key=a, name=b, pts=c, vars=[dict(k=k, w=w, name=n, unit=u) for k, w, n, u in v]) for a, b, c, v in MODEL], stage=ST.PARAM, names=ST.NAMES)); err = 0
+    put(OUT / "model.json", dict(ver=VERSION, top=TOP, core=CORE, min_cover=MIN_COVER, model=[dict(key=a, name=b, pts=c, vars=[dict(k=k, w=w, name=n, unit=u) for k, w, n, u in v]) for a, b, c, v in MODEL], stage=ST.PARAM, names=ST.NAMES, sver=SC.VERSION, sector=[dict(key=a, name=b, pts=c, vars=[dict(k=k, w=w, name=n, unit=u) for k, w, n, u in v]) for a, b, c, v in SC.MODEL])); err = 0
     for mk in ([a for a in sys.argv[1:] if a in ("KR", "US")] or ["KR", "US"]):
         try: build(mk)
         except Exception as e:

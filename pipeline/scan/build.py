@@ -1,7 +1,7 @@
 """시세 저장소 → 점수·단계·섹터·건전성·사후 성과 계산. 파일 입출력은 run.py 가 맡는다."""
 import datetime as D
 import numpy as np
-from . import stage as ST
+from . import sector as SC, stage as ST
 from .calc import NAN, lag, roll, pct, rank_desc
 from .score import features, score, grade, MODEL, MIN_VAL
 TOP = 30; HZ = (1, 5, 10, 20, 60)
@@ -34,55 +34,33 @@ class Market:
     # ---------- 섹터 ----------
     def _sector_days(s):
         T = len(s.days); S = len(s.secs); r = s.f["r1"]; s.sidx = np.full((T, S), 100.); s.sn = np.zeros((T, S)); val = np.nan_to_num(s.f["val"]); tot = val.sum(1)
-        s.share = np.zeros((T, S)); s.lead = np.full((T, S), -1); s.lead_log = [[] for _ in range(S)]
+        s.share = np.zeros((T, S))
         for k in range(S):
             j = np.where(s.sec == k)[0]; x = np.where(np.vstack([s.f["E"][:1], s.f["E"][:-1]])[:, j], r[:, j], NAN); n = np.sum(~np.isnan(x), 1); s.sn[:, k] = n; m = np.where(n > 0, np.nansum(x, 1) / np.maximum(n, 1), 0); s.sidx[:, k] = 100 * np.cumprod(1 + m / 100)
             s.share[:, k] = np.where(tot > 0, val[:, j].sum(1) / np.where(tot > 0, tot, 1) * 100, NAN)
-            cur, run, cand = -1, 0, -1                    # 선도주: 섹터 안 점수 1위. 다른 종목이 3거래일 연속 앞서야 바뀐 것으로 본다
-            for t in range(s.t0, T):
-                w = np.where(s.ok[t, j], s.total[t, j], -1); top = j[int(np.argmax(w))] if w.max() > 0 else -1
-                if top < 0: s.lead[t, k] = cur; continue
-                if cur < 0: cur = top
-                elif top != cur:
-                    run = run + 1 if top == cand else 1; cand = top
-                    if run >= 3:
-                        s.lead_log[k].append(dict(d=s.days[t], a=s.rows[cur]["id"], b=s.rows[top]["id"], why=f"점수 {f1(s.total[t, top], 1)} 대 {f1(s.total[t, cur], 1)}, 20일 수익률 {f1(s.f['r20'][t, top], 1)}% 대 {f1(s.f['r20'][t, cur], 1)}%")); cur = top; run = 0; cand = -1
-                else: run = 0; cand = -1
-                s.lead[t, k] = cur
         b = lambda n: s.B / lag(s.B, n) - 1; s.sx = {n: (s.sidx / lag(s.sidx, n) - 1 - b(n)[:, None]) * 100 for n in (1, 5, 20, 60)}; 
         for n in s.sx: s.sx[n][s.sn < 3] = NAN          # 거래되는 종목이 3개 미만인 섹터는 비교하지 않는다
-        s.srk = np.array([rank_desc(x) for x in s.sx[20]])
-    def sector_state(s, t, k):
-        S = max(1, int(np.sum(~np.isnan(s.srk[t])))); hi, mid = S * .3, S * .6; rk = s.srk[:, k]; now = rk[t]; rec = rk[max(0, t - 20):t]; old = rk[max(0, t - 60):max(0, t - 20)]; sh = s.share[:, k]; s5, s20 = np.nanmean(sh[max(0, t - 4):t + 1]), np.nanmean(sh[max(0, t - 19):t + 1]); x5 = s.sx[5][t, k]
-        if np.isnan(now) or len(rec) < 20 or np.isnan(rec).any(): return "판정 불가", "20일 순위 기록 부족"
-        was = (rec <= hi).any(); why = f"20일 성과 {int(now)}위/{S}, 5일 초과 {x5:+.1f}%p, 거래대금 비중 5일 {s5:.1f}% (20일 평균 {s20:.1f}%)"
-        if now <= hi:
-            if not was: return ("재부상" if len(old) and (old <= hi).any() else "신규 등장"), why
-            if x5 > 0 and s5 > s20 * 1.1: return "주도력 확대", why
-            if x5 < 0 and s5 < s20: return "주도력 둔화", why
-            return "주도 유지", why
-        if was: return ("주도력 둔화" if now <= mid else "주도권 이탈"), why
-        return "비주도", why
+        s.srk = np.array([rank_desc(x) for x in s.sx[20]]); s.pw = SC.power(s); s.el = SC.eligible(s); s.lead, s.lead_log = SC.leaders(s, s.el)
     def sectors(s, t):
         o = []; top = s.rank[t] <= TOP
         for k, name in enumerate(s.secs):
             if np.isnan(s.srk[t, k]): continue
-            j = np.where((s.sec == k) & s.f["E"][t])[0]; v = s.f["val"][t, j]; r5 = s.f["r5"][t, j]; hi = s.f["hi252"][t, j]; r1 = s.f["r1"][t, j]; st, why = s.sector_state(t, k); g = lambda a: f1(a, 2); vs = np.sort(v[~np.isnan(v)])[::-1]; sh = s.share[:, k]; Tn = s.total[t, j]
+            j = np.where((s.sec == k) & s.f["E"][t])[0]; v = s.f["val"][t, j]; r5 = s.f["r5"][t, j]; hi = s.f["hi252"][t, j]; r1 = s.f["r1"][t, j]; st, why = SC.state(s.pw, t, k); g = lambda a: f1(a, 2); vs = np.sort(v[~np.isnan(v)])[::-1]; sh = s.share[:, k]; Tn = s.total[t, j]
             bo = [(s.st[i][t]["cy"]["at"], i) for i in j if s.st[i][t]["cy"] and s.st[i][t]["cy"].get("days") is not None]
-            o.append(dict(name=name, n=len(j), ix=k, all=int((s.sec == k).sum()), valid=int((~np.isnan(r1)).sum()), idx=g(s.sidx[t, k]), r={n: g((s.sidx[t, k] / s.sidx[t - n, k] - 1) * 100) if t >= n else None for n in (1, 5, 20, 60)}, x={n: g(s.sx[n][t, k]) for n in (1, 5, 20, 60)}, rk=f1(s.srk[t, k], 0), rk5=f1(s.srk[t - 5, k], 0) if t >= 5 else None, rk20=f1(s.srk[t - 20, k], 0) if t >= 20 else None,
+            o.append(dict(name=name, n=len(j), ix=k, all=int((s.sec == k).sum()), valid=int((~np.isnan(r1)).sum()), idx=g(s.sidx[t, k]), r={n: g((s.sidx[t, k] / s.sidx[t - n, k] - 1) * 100) if t >= n else None for n in (1, 5, 20, 60)}, x={n: g(s.sx[n][t, k]) for n in (1, 5, 20, 60)}, rk=f1(s.srk[t, k], 0), rk5=f1(s.srk[t - 5, k], 0) if t >= 5 else None, rk20=f1(s.srk[t - 20, k], 0) if t >= 20 else None, ls=f1(s.pw["score"][t, k], 1), lk=f1(s.pw["rank"][t, k], 0), lk5=f1(s.pw["rank"][t - 5, k], 0) if t >= 5 else None, lp=[f1(s.pw["comp"][m[0]][t, k], 1) for m in SC.MODEL], w20=g(s.pw["v"]["w20"][t, k]), beat=f1(s.pw["v"]["beat"][t, k], 0), a20=f1(s.pw["v"]["a20"][t, k], 0), hold=f1(s.pw["v"]["days"][t, k], 0),
                 share=g(sh[t]), dsh={n: g(sh[t] - sh[t - n]) if t >= n else None for n in (1, 5, 20)}, up=f1(np.mean(r1[~np.isnan(r1)] > 0) * 100, 0) if (~np.isnan(r1)).any() else None, hi=f1(np.nanmean(s.f["newhi"][t, j]) * 100, 0) if (~np.isnan(hi)).any() else None, near=f1(np.mean(hi[~np.isnan(hi)] >= -3) * 100, 0) if (~np.isnan(hi)).any() else None,
                 top=int(top[j].sum()), sa=int(np.sum(s.ok[t, j] & (Tn >= 80))), conc=f1(vs[0] / vs.sum() * 100, 0) if len(vs) else None, state=st, why=why, lead=s.rows[s.lead[t, k]]["id"] if s.lead[t, k] >= 0 else None, first=dict(id=s.rows[min(bo)[1]]["id"], d=s.days[min(bo)[0]], spread=len(bo)) if bo else None,
                 log=[x for x in s.lead_log[k] if x["d"] <= s.days[t]][-5:]))
         return o
     def role(s, t, j):
         k = s.sec[j]; m = np.where((s.sec == k) & s.ok[t])[0]
-        if not s.ok[t, j] or len(m) < 3 or s.lead[t, k] < 0: return None
+        if not s.ok[t, j] or len(m) < 3: return None
         L_ = s.lead[t, k]; r5, r20 = s.f["r5"][t, j], s.f["r20"][t, j]
         if s.stage[t, j] == 7: return "주도권 약화"
         if j == L_: return "선도주"
-        if s.total[t, j] >= s.total[t, L_] - 5 and r20 > np.nanmedian(s.f["r20"][t, m]): return "공동 주도주"
+        if L_ >= 0 and s.el[t, j] and s.total[t, j] >= s.total[t, L_] - 5: return "공동 주도주"
         if r5 >= (15 if s.mk == "KR" else 8) and s.P["val"][t, j] < 50: return "단기 급등주"
-        if r5 > 0 and r20 < s.f["r20"][t, L_] and s.f["r5"][t, j] > np.nanmedian(s.f["r5"][t, m]): return "후발주"
+        if L_ >= 0 and r5 > 0 and r20 < s.f["r20"][t, L_] and s.f["r5"][t, j] > np.nanmedian(s.f["r5"][t, m]): return "후발주"
         return None
     # ---------- 종목 ----------
     def risks(s, t, j):

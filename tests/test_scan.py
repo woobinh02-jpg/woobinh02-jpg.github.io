@@ -2,7 +2,7 @@
 import pathlib, sys, unittest, math, json, warnings
 import numpy as np
 warnings.filterwarnings("ignore"); sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "pipeline"))
-from scan import calc, stage, score, build
+from scan import calc, stage, score, build, sector as SC
 NAN = float("nan"); P = stage.PARAM["KR"]
 class Calc(unittest.TestCase):
     def test_formula(s):
@@ -73,4 +73,29 @@ class Whole(unittest.TestCase):
     def test_fresh_unknown_when_short(s): s.assertIsNone(s.M.row(s.M.t0 + 3, 0)["fresh"])
     def test_recount(s):
         b = s.M.breadth(299); r = s.M.f["r1"][299]; s.assertEqual((b["up"], b["dn"], b["n"]), (int((r > 0).sum()), int((r < 0).sum()), 40))
+class Sector(unittest.TestCase):
+    """섹터 12개. 섹터 0은 꾸준히 강하고 섹터 1은 꾸준히 약하다"""
+    @classmethod
+    def mk(c, T=300, cut=None, drift=(.6, -.6), bench=.03):
+        g = np.random.default_rng(5); K, n = 12, 6; N = K * n; sec = np.repeat(np.arange(K), n); r = g.normal(.05, 1, (T, N)); r[:, sec == 0] += drift[0]; r[:, sec == 1] += drift[1]
+        C = 100 * np.cumprod(1 + r / 100, 0); O = np.vstack([C[:1], C[:-1]]); V = np.exp(g.normal(10, .3, (T, N))); V[:, ::n] *= 9; V[:, 1::n] *= 8; A = np.array([O, np.maximum(O, C) * 1.004, np.minimum(O, C) * .996, C, V]); B = 1000 * np.cumprod(1 + (g.normal(0, .3, T) + bench) / 100); k = cut or T
+        return build.Market("KR", [dict(id=f"T{j}", name=f"시험{j}", sector=f"S{sec[j]:02d}", exch="X") for j in range(N)], [str(np.datetime64("2025-01-01") + np.timedelta64(i, "D")) for i in range(k)], A[:, :k].copy(), B[:k], g.uniform(1e6, 1e9, N), minval=0)
+    @classmethod
+    def setUpClass(c): c.M = c.mk()
+    def test_weights(s): s.assertEqual(sum(m[2] for m in SC.MODEL), 100); [s.assertEqual(sum(v[1] for v in m[3]), m[2]) for m in SC.MODEL]
+    def test_strong_first_weak_last(s): r = s.M.pw["rank"][299]; s.assertLessEqual(r[0], 2); s.assertGreaterEqual(r[1], 10); s.assertIn(SC.state(s.M.pw, 299, 0)[0], ("주도 유지", "주도력 확대", "주도력 둔화")); s.assertEqual(SC.state(s.M.pw, 299, 1)[0], "비주도")
+    def test_losing_to_market_is_never_leading(s): m = s.mk(bench=1.5); s.assertFalse(m.pw["inn"][100:].any())
+    def test_leader_is_qualified_when_chosen(s):
+        """새로 뽑힌 날의 선도주는 언제나 자격이 있다. 자격을 잃으면 3거래일 안에 바뀌거나 비워진다"""
+        L, el = s.M.lead, s.M.el
+        for k in range(L.shape[1]):
+            for t in range(s.M.t0 + 3, 300):
+                i = L[t, k]
+                if i >= 0 and i != L[t - 1, k]: s.assertTrue(el[t, i])
+                if i >= 0 and L[t - 1, k] == i and L[t - 2, k] == i: s.assertTrue(el[t - 2:t + 1, i].any())
+    def test_no_leader_in_falling_sector(s): m = s.mk(drift=(.6, -3)); s.assertTrue((m.lead[150:, 1] == -1).mean() > .95)
+    def test_past_unchanged(s): m = s.mk(cut=280); np.testing.assert_array_equal(m.lead, s.M.lead[:280][:, :]) if m.t0 == s.M.t0 else np.testing.assert_allclose(m.pw["score"][150:], s.M.pw["score"][150:280]); np.testing.assert_allclose(m.pw["score"][200:], s.M.pw["score"][200:280])
+    def test_cap_weighted(s):
+        r = np.array([[0., 0, 0], [10, 0, 0]]); w = SC.weighted(r, np.array([[8., 1, 1], [8, 1, 1]]), np.ones((2, 3), bool), np.zeros(3, int), 1); s.assertAlmostEqual(w[1, 0], 8); s.assertTrue(np.isnan(SC.weighted(r, np.array([[8., NAN, 1]] * 2), np.ones((2, 3), bool), np.zeros(3, int), 1)[1, 0]))
+    def test_row_and_sectors_serialise(s): z = s.M.sectors(299); json.dumps(z, allow_nan=False); s.assertEqual(len(z[0]["lp"]), 4)
 if __name__ == "__main__": unittest.main()
