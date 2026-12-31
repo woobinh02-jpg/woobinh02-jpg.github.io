@@ -1,0 +1,15 @@
+name: 기준 점검(배포 안 함)
+on: { push: { branches: [eval-sector] } }
+permissions: { contents: read }
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -q "numpy>=2,<3"
+      - uses: actions/cache/restore@v4
+        with: { path: .cache, key: none, restore-keys: px- }
+      - run: python tests/eval_sector.py
