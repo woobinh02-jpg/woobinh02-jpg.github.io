@@ -48,7 +48,11 @@ def main():
     def load(kind):
         code = "daily_treasury_yield_curve" if kind == "nominal" else "daily_treasury_real_yield_curve"; y = D.date.today().year; x = []
         for yy in (y - 1, y):
-            for r in csv.DictReader(io.StringIO(get(f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{yy}/all?type={code}&field_tdr_date_value={yy}&page&_format=csv"))):
+            try: txt = get(f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{yy}/all?type={code}&field_tdr_date_value={yy}&page&_format=csv")
+            except U.HTTPError as e:
+                if yy == y and x and e.code == 404: break      # 새해 첫 고시 전에는 올해 파일이 없다. 작년 자료만 쓴다
+                raise
+            for r in csv.DictReader(io.StringIO(txt)):
                 x.append((str(D.datetime.strptime(r["Date"], "%m/%d/%Y").date()), r))
         return sorted(x, key=lambda z: z[0])
     base = dict(grp="rate", region="US", unit="%", src="미 재무부")
